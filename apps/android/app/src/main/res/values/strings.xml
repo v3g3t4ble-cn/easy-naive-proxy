@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Easy Naive</string>
+    <string name="idle">未连接</string>
+    <string name="connecting">正在连接</string>
+    <string name="connected">VPN 已开启</string>
+    <string name="disconnecting">正在断开</string>
+    <string name="disconnect">断开</string>
+    <string name="vpn_channel">VPN 连接</string>
+    <string name="core_error">代理启动失败</string>
+    <string name="service_error">VPN 启动失败</string>
+    <string name="vpn_revoked">VPN 授权已撤销</string>
+    <string name="node_error">无法读取节点</string>
+    <string name="tunnel_error">连接已中断</string>
+    <string name="add_node">添加节点</string>
+    <string name="edit_node">编辑节点</string>
+    <string name="delete_node">删除节点</string>
+    <string name="delete_prompt">删除“%1$s”？</string>
+    <string name="name">名称</string>
+    <string name="url">URL</string>
+    <string name="save">保存</string>
+    <string name="cancel">取消</string>
+    <string name="connect">连接</string>
+    <string name="delete">删除</string>
+    <string name="nodes">节点</string>
+    <string name="import_error">无法导入节点</string>
+    <string name="save_error">保存失败</string>
+    <string name="invalid_name">名称无效</string>
+    <string name="invalid_url">URL 无效</string>
+    <string name="single_only">编辑时只能导入一个节点</string>
+    <string name="permission_denied">未授权 VPN</string>
+    <string name="more">更多操作</string>
+    <string name="address">%1$s · %2$s</string>
+    <string name="saving">保存中…</string>
+    <string name="bad_certificate">节点证书无效</string>
+    <string name="auth_error">节点认证失败</string>
+    <string name="unreachable">无法连接节点</string>
+</resources>

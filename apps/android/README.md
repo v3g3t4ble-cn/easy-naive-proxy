@@ -1,0 +1,57 @@
+# Easy Naive Android
+
+独立的 Android VPN 客户端，支持 Android 10 及以上的 ARM64 和 x86_64 设备。应用自带 NaïveProxy 内核，使用 Android 的 [VpnService](https://developer.android.com/develop/connectivity/vpn) 接管流量，无需 root 或额外安装插件。仓库原有的 [SagerNet 插件](../../apk/) 仍可单独构建。
+
+## 安装预览版
+
+登录 GitHub，打开 [Android builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/android.yml)，进入最近一次成功的构建，在 Artifacts 下载 `Easy-Naive-版本号-preview.apk`。构建摘要中提供 SHA-256。推送 Android 源码或工作流到 main 会自动构建，也可以点击「Run workflow」手动构建。
+
+每次云端构建使用临时测试签名，可能无法覆盖安装其他构建。卸载旧版会清除节点，请先保留原始 URL。
+
+## 连接
+
+1. 打开 Easy Naive，点「＋」，输入名称和 URL，保存。
+2. 选择节点，点电源按钮。首次使用时允许系统 VPN 请求。允许通知后可以从通知栏断开连接。
+3. 显示「VPN 已开启」后即可切换到其他应用。再次点击电源按钮即可断开。切换、编辑或删除节点前请先断开。
+
+点节点右侧的「⋮」可以编辑或删除。编辑时留空 URL 会保留原连接信息。一次只能编辑一个节点。
+
+## 节点 URL
+
+支持以下直链。端口默认是 443，账号和密码中的特殊字符需要按 URL 规则编码，例如用 %40 表示 @。
+
+~~~text
+naive+https://user:password@proxy.example.com:443
+naive+quic://user:password@proxy.example.com:443
+~~~
+
+也可使用 naive://、https://、quic:// 前缀。带账号密码的链接只在本地解析。
+
+不含账号密码的 HTTPS 地址会作为订阅下载。支持一行一个节点的文本、Base64 列表、含单个 proxy 字段的 JSON 和[服务端](../../server/README.md)的环境变量配置。订阅最多 512 KiB、256 个节点，只允许同源 HTTPS 重定向。导入时读取一次，之后不会自动刷新。请只使用可信来源，避免公开包含凭据的链接。
+
+## 连接范围与数据
+
+- VPN 接管其他应用的 IPv4 和 IPv6 默认路由。客户端自身通过系统网络连接上游，避免流量循环。启动时仅在 127.0.0.1:65500 监听 SOCKS5，每次连接随机生成本机认证凭据。
+- **只转发 TCP。** QUIC 选项控制客户端到上游之间的传输方式。普通 UDP 无法通过代理，依赖 UDP 的通话、游戏等可能不可用。
+- 系统 DNS 请求由本机 MapDNS 映射到 198.18.0.0/15，建立连接时将原始域名交给上游解析。使用独立加密 DNS 的应用可能自行解析域名。
+- 「VPN 已开启」表示本地 VPN 接口和代理正在运行。应用不会向第三方测速网站发送探测请求。断开、系统撤销授权或内核退出后会释放 VPN，系统可能恢复直连。当前没有断网保护或开机自动连接功能。
+- 节点保存在应用私有的 SQLite 数据库 nodes.db。名称、协议和地址可直接读取，完整连接 URL 使用 Android Keystore 密钥和 AES-GCM 加密。卸载或清除应用数据后需要重新导入。程序不保存访问日志。
+
+## 构建
+
+需要 JDK 17 或 21、Android SDK Platform 36、Build Tools 36.0.0、Python 3 和 curl。设置 JAVA_HOME 和 ANDROID_HOME，在仓库根目录运行以下命令。
+
+~~~sh
+cd apps/android
+../../apk/gradlew -p . :app:assemblePreview :app:testDebugUnitTest :app:lintDebug
+~~~
+
+预览版位于 `app/build/outputs/apk/preview/app-preview.apk`，包名为 cn.easynaive.vpn.preview，使用本地测试签名，关闭调试。需要正式发行时运行以下命令，用自己的发行密钥签名生成的 APK。
+
+~~~sh
+../../apk/gradlew -p . :app:assembleRelease
+~~~
+
+正式版包名为 cn.easynaive.vpn，未签名文件位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。两个版本的本地数据相互独立。
+
+构建会运行 [prepare-core.py](scripts/prepare-core.py)，下载并校验 [NaïveProxy v154.0.8037.49-5](https://github.com/klzgrad/naiveproxy/releases/tag/v154.0.8037.49-5) 和 [hev-socks5-tunnel 2.21.0](https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0)。脚本校验 SHA-256、目标架构和 16 KB 段对齐，复用已通过校验的本地文件。[第三方许可](licenses/) 随 APK 一起分发。

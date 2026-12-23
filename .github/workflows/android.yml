@@ -1,0 +1,81 @@
+name: Android builds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/android/**'
+      - '!apps/android/README.md'
+      - 'apk/gradlew'
+      - 'apk/gradle/wrapper/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and verify Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            apps/android
+            apk
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            apps/android/**/*.gradle
+            apps/android/gradle.properties
+            apk/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare Android SDK
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
+      - name: Test, lint and build preview
+        run: |
+          ../../apk/gradlew -p . --no-daemon --stacktrace \
+            :app:testDebugUnitTest :app:lintDebug :app:assemblePreview
+      - name: Verify signature, alignment and bundled libraries
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          output=app/build/outputs/apk/preview
+          apk="$output/app-preview.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          for abi in arm64-v8a x86_64; do
+            for lib in libnaive.so libhev-socks5-tunnel.so; do
+              unzip -tq "$apk" "lib/$abi/$lib"
+            done
+          done
+          version=$(jq -er '.elements[0].versionName' "$output/output-metadata.json")
+          file="Easy-Naive-$version-preview.apk"
+          cp "$apk" "$file"
+          {
+            echo "### Android preview · ARM64 / x86_64"
+            echo "SHA-256"
+            echo
+            sha256sum "$file" | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: apps/android/Easy-Naive-*-preview.apk
+          archive: false
+          if-no-files-found: error

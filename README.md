@@ -14,6 +14,12 @@ Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 
 
 在 macOS 菜单栏、Windows 系统托盘或支持托盘的 Linux 桌面中，可以直接连接、切换和断开节点。主窗口大小固定。托盘可用时，关闭窗口会保留当前连接，选择「退出」才会停止客户端。macOS 关窗后可从右上角菜单栏的 N 图标恢复窗口。安装步骤、操作方法、快捷键和排障说明见 [桌面客户端 README](apps/desktop/README.md)。
 
+## Android VPN 客户端
+
+[Easy Naive Android](apps/android/README.md) 是独立的 VPN 应用，支持 Android 10 及以上的 ARM64 和 x86_64 设备。登录 GitHub，在 [Android builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/android.yml) 最近一次成功构建的 Artifacts 中下载预览版 APK。填写名称和节点 URL，点击电源按钮并允许系统 VPN 请求即可连接。应用可以在后台运行，通知栏提供断开按钮。
+
+支持 HTTPS / QUIC 上游和 TCP 转发，普通 UDP 流量无法通过代理。[安装、构建和使用说明](apps/android/README.md) 包含节点格式、权限和网络限制。
+
 ## 从源码构建
 
 以下命令适用于 macOS 和 x86_64 Linux 本机编译。首次运行需要联网下载 Clang、GN 和 PGO 配置文件。
@@ -76,6 +82,7 @@ curl --noproxy "" --proxy socks5h://127.0.0.1:65500 -I https://example.com
 | --- | --- |
 | 程序启动与监听端口 | [naive_proxy_bin.cc](src/net/tools/naive/naive_proxy_bin.cc) |
 | 命令行和 JSON 配置解析 | [naive_command_line.cc](src/net/tools/naive/naive_command_line.cc)、[naive_config.cc](src/net/tools/naive/naive_config.cc) |
+| Android VPN 与节点管理 | [apps/android](apps/android/) |
 | 客户端连接与数据转发 | [naive_proxy.cc](src/net/tools/naive/naive_proxy.cc)、[naive_connection.cc](src/net/tools/naive/naive_connection.cc) |
 | SOCKS5 和 HTTP 握手 | [socks5_server_socket.cc](src/net/tools/naive/socks5_server_socket.cc)、[http_proxy_server_socket.cc](src/net/tools/naive/http_proxy_server_socket.cc) |
 | 配置、认证和代理链的集成测试 | [tests/basic.py](tests/basic.py) |

@@ -1,0 +1,10 @@
+<resources>
+    <color name="background">#FAFAFA</color>
+    <color name="ink">#16191D</color>
+    <color name="muted">#626872</color>
+    <color name="line">#E6E7E9</color>
+    <color name="active">#087B56</color>
+    <color name="negative">#BF3035</color>
+    <color name="logo">#16191D</color>
+    <bool name="light_bars">true</bool>
+</resources>

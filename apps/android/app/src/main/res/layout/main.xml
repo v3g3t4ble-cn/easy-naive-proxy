@@ -1,0 +1,99 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:clipToPadding="false">
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingBottom="24dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="20dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="-0.035"
+            android:text="@string/app_name"
+            android:textColor="@color/ink"
+            android:textSize="25sp" />
+        <Space
+            android:id="@+id/spacer"
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+        <FrameLayout
+            android:id="@+id/ring"
+            android:layout_width="148dp"
+            android:layout_height="148dp"
+            android:layout_marginTop="28dp"
+            android:background="@drawable/ring">
+            <ImageButton
+                android:id="@+id/power"
+                android:layout_width="124dp"
+                android:layout_height="124dp"
+                android:layout_gravity="center"
+                android:background="@drawable/round_button"
+                android:padding="38dp"
+                android:scaleType="fitCenter"
+                android:tint="@color/background"
+                android:contentDescription="@string/connect"
+                android:src="@drawable/ic_power" />
+        </FrameLayout>
+        <TextView
+            android:id="@+id/state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink"
+            android:textSize="20sp" />
+        <Chronometer
+            android:id="@+id/duration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:fontFeatureSettings="tnum"
+            android:textSize="15sp"
+            android:textColor="@color/muted"
+            android:visibility="invisible" />
+        <LinearLayout
+            android:id="@+id/nodeHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/nodes"
+                android:textColor="@color/muted"
+                android:textSize="14sp" />
+            <ImageButton
+                android:id="@+id/add"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/add_node"
+                android:tint="@color/ink"
+                android:src="@drawable/ic_add" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/nodes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:divider="@drawable/divider"
+            android:showDividers="beginning|middle" />
+        <Space
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1.5" />
+    </LinearLayout>
+</ScrollView>

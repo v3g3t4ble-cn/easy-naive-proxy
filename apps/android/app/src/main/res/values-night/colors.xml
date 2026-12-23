@@ -1,0 +1,9 @@
+<resources>
+    <color name="background">#131416</color>
+    <color name="ink">#F5F6F8</color>
+    <color name="muted">#A3A8B0</color>
+    <color name="line">#313338</color>
+    <color name="active">#50DDA9</color>
+    <color name="negative">#FF8D8D</color>
+    <bool name="light_bars">false</bool>
+</resources>
