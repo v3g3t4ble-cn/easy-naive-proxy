@@ -1,0 +1,50 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="8dp">
+    <Switch
+        android:id="@+id/limited"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:paddingHorizontal="24dp"
+        android:text="@string/only_selected"
+        android:textSize="16sp"
+        android:textColor="@color/ink" />
+    <EditText
+        android:id="@+id/search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:minHeight="48dp"
+        android:hint="@string/search_apps"
+        android:textSize="15sp"
+        android:imeOptions="actionDone|flagNoPersonalizedLearning"
+        android:importantForAutofill="no"
+        android:inputType="textFilter"
+        android:visibility="gone" />
+    <!-- Reserve five rows and let this area shrink when the keyboard opens. -->
+    <FrameLayout
+        android:id="@+id/results"
+        android:layout_width="match_parent"
+        android:layout_height="324dp"
+        android:layout_weight="1"
+        tools:ignore="InefficientWeight"
+        android:visibility="gone">
+        <ListView
+            android:id="@+id/apps"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null" />
+        <TextView
+            android:id="@+id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:text="@string/apps_loading"
+            android:textColor="@color/muted"
+            android:textSize="14sp" />
+    </FrameLayout>
+</LinearLayout>

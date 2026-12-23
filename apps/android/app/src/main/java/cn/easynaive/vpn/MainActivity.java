@@ -33,7 +33,8 @@ public final class MainActivity extends Activity {
     private static final int VPN = 1, NOTIFICATIONS = 2;
     private static final String SELECTED = "selected";
     private static final ExecutorService IMPORTS = Executors.newSingleThreadExecutor();
-    private final Runnable observer = this::render;
+    private final Runnable observer = this::reload;
+    private final Runnable trafficObserver = this::renderTraffic;
     private NodeStore store;
     private List<NodeStore.Node> nodes;
     private long selected, pending;
@@ -41,6 +42,7 @@ public final class MainActivity extends Activity {
     private Chronometer duration;
     private LinearLayout rows;
     private AlertDialog editor;
+    private AppScopeDialog scopeDialog;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -65,6 +67,15 @@ public final class MainActivity extends Activity {
         power = findViewById(R.id.power);
         duration = findViewById(R.id.duration);
         rows = findViewById(R.id.nodes);
+        findViewById(R.id.scope).setOnClickListener(v -> {
+            if (TunnelService.nodeId != 0 || pending != 0 || scopeDialog != null) return;
+            scopeDialog = new AppScopeDialog(this, () -> {
+                if (TunnelService.status == R.string.apps_unavailable) TunnelService.status = R.string.idle;
+                render();
+            });
+            scopeDialog.setOnDismissListener(dialog -> scopeDialog = null);
+            scopeDialog.show();
+        });
         findViewById(R.id.add).setOnClickListener(v -> edit(null));
         power.setOnClickListener(v -> {
             if (TunnelService.nodeId != 0) TunnelService.disconnect(this);
@@ -76,17 +87,20 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         TunnelService.listener = observer;
+        TunnelService.trafficListener = trafficObserver;
         reload();
     }
 
     @Override protected void onStop() {
         if (TunnelService.listener == observer) TunnelService.listener = null;
+        if (TunnelService.trafficListener == trafficObserver) TunnelService.trafficListener = null;
         duration.stop();
         super.onStop();
     }
 
     @Override protected void onDestroy() {
         if (editor != null) editor.dismiss();
+        if (scopeDialog != null) scopeDialog.dismiss();
         store.close();
         super.onDestroy();
     }
@@ -158,6 +172,13 @@ public final class MainActivity extends Activity {
         boolean active = TunnelService.nodeId != 0;
         boolean connected = status == R.string.connected;
         boolean stopping = status == R.string.disconnecting;
+        AppScope routing = AppScope.load(this);
+        TextView scope = findViewById(R.id.scope);
+        if (status == R.string.apps_unavailable) scope.setText(R.string.scope);
+        else if (routing.limited) scope.setText(getString(R.string.selected_count, routing.packages.size()));
+        else scope.setText(R.string.all_apps);
+        scope.setEnabled(!active);
+        scope.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, active ? 0 : R.drawable.ic_expand, 0);
         int accent = getColor(connected ? R.color.active : R.color.ink);
         power.setImageResource(empty ? R.drawable.ic_add : R.drawable.ic_power);
         power.setContentDescription(getString(active ? R.string.disconnect :
@@ -174,6 +195,7 @@ public final class MainActivity extends Activity {
             duration.setBase(TunnelService.startedAt);
             duration.start();
         } else duration.stop();
+        renderTraffic();
         findViewById(R.id.spacer).setVisibility(empty ? View.INVISIBLE : View.GONE);
         findViewById(R.id.nodeHeader).setVisibility(empty ? View.GONE : View.VISIBLE);
         findViewById(R.id.add).setVisibility(active ? View.INVISIBLE : View.VISIBLE);
@@ -199,12 +221,57 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void renderTraffic() {
+        TrafficMeter.Sample sample = TunnelService.traffic;
+        boolean live = sample != null;
+        long totalDown = 0;
+        long totalUp = 0;
+        if (live) {
+            totalDown = sample.totalDown();
+            totalUp = sample.totalUp();
+            setValue(R.id.downRate, getString(R.string.rate, TrafficMeter.format(sample.downRate())));
+            setValue(R.id.upRate, getString(R.string.rate, TrafficMeter.format(sample.upRate())));
+            setValue(R.id.down, TrafficMeter.format(sample.down()));
+            setValue(R.id.up, TrafficMeter.format(sample.up()));
+        } else {
+            for (NodeStore.Node node : nodes) {
+                if (node.id != selected) continue;
+                totalDown = node.totalDown;
+                totalUp = node.totalUp;
+                break;
+            }
+        }
+        boolean visible = live || totalDown > 0 || totalUp > 0;
+        findViewById(R.id.traffic).setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        findViewById(R.id.rates).setVisibility(live ? View.VISIBLE : View.GONE);
+        findViewById(R.id.session).setVisibility(live ? View.VISIBLE : View.GONE);
+        setValue(R.id.totalDown, TrafficMeter.format(totalDown));
+        setValue(R.id.totalUp, TrafficMeter.format(totalUp));
+    }
+
+    private void setValue(int id, String value) {
+        TextView text = findViewById(id);
+        if (!value.contentEquals(text.getText())) text.setText(value);
+    }
+
     private void menu(View view, NodeStore.Node node) {
         PopupMenu menu = new PopupMenu(this, view);
         menu.getMenu().add(R.string.edit_node).setOnMenuItemClickListener(item -> {
             edit(node);
             return true;
         });
+        if (node.totalDown > 0 || node.totalUp > 0) {
+            menu.getMenu().add(R.string.reset_traffic).setOnMenuItemClickListener(item -> {
+                new AlertDialog.Builder(this).setMessage(getString(R.string.reset_prompt, node.name))
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.reset_traffic, (d, which) -> {
+                            store.saveTraffic(node.id, 0, 0);
+                            reload();
+                        }).show();
+                return true;
+            });
+        }
         menu.getMenu().add(R.string.delete_node).setOnMenuItemClickListener(item -> {
             new AlertDialog.Builder(this).setMessage(getString(R.string.delete_prompt, node.name))
                     .setNegativeButton(R.string.cancel, null)

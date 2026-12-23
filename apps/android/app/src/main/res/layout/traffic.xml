@@ -1,0 +1,28 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/traffic"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="20dp"
+    android:orientation="vertical"
+    android:visibility="gone">
+    <LinearLayout style="@style/TrafficRow">
+        <Space style="@style/TrafficLabel" />
+        <TextView style="@style/TrafficValue.Header" android:text="@string/download" />
+        <TextView style="@style/TrafficValue.Header" android:text="@string/upload" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/rates" style="@style/TrafficRow">
+        <TextView style="@style/TrafficLabel" android:text="@string/speed" />
+        <TextView android:id="@+id/downRate" style="@style/TrafficValue.Rate" />
+        <TextView android:id="@+id/upRate" style="@style/TrafficValue.Rate" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/session" style="@style/TrafficRow">
+        <TextView style="@style/TrafficLabel" android:text="@string/session" />
+        <TextView android:id="@+id/down" style="@style/TrafficValue" />
+        <TextView android:id="@+id/up" style="@style/TrafficValue" />
+    </LinearLayout>
+    <LinearLayout style="@style/TrafficRow">
+        <TextView style="@style/TrafficLabel" android:text="@string/lifetime" />
+        <TextView android:id="@+id/totalDown" style="@style/TrafficValue" />
+        <TextView android:id="@+id/totalUp" style="@style/TrafficValue" />
+    </LinearLayout>
+</LinearLayout>

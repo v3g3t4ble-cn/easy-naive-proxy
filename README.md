@@ -18,7 +18,7 @@ Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 
 
 [Easy Naive Android](apps/android/README.md) 是独立的 VPN 应用，支持 Android 10 及以上的 ARM64 和 x86_64 设备。从 [Android 预览版发布页](https://github.com/v3g3t4ble-cn/easy-naive-proxy/releases?q=Android) 下载 APK。填写名称和节点 URL，点击电源按钮并允许系统 VPN 请求即可连接。应用可以在后台运行，通知栏提供断开按钮。
 
-支持 HTTPS / QUIC 上游和 TCP 转发，普通 UDP 流量无法通过代理。[安装、构建和使用说明](apps/android/README.md) 包含节点格式、权限和网络限制。
+默认代理全部应用，也可以在首页右上角设置[按应用代理](apps/android/README.md#按应用代理)。首页和通知栏显示实时上下行速度，首页另有本次连接和各节点的[累计流量](apps/android/README.md#流量统计)。支持 HTTPS / QUIC 上游和 TCP 转发，普通 UDP 流量无法通过代理。[安装、构建和使用说明](apps/android/README.md) 包含节点格式、权限和网络限制。
 
 ## 从源码构建
 

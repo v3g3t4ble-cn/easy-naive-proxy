@@ -6,6 +6,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.sqlite.SQLiteException;
 import android.net.VpnService;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,6 +33,8 @@ public final class TunnelService extends VpnService {
     static long startedAt;
     static long nodeId;
     static Runnable listener;
+    static TrafficMeter.Sample traffic;
+    static Runnable trafficListener;
     private Session session;
 
     static void connect(Context context, long node) {
@@ -44,6 +48,7 @@ public final class TunnelService extends VpnService {
     private void publish(int state, long id) {
         status = state;
         nodeId = id;
+        if (id == 0 || state == R.string.connecting) traffic = null;
         if (listener != null) listener.run();
     }
 
@@ -52,10 +57,16 @@ public final class TunnelService extends VpnService {
                 PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, TunnelService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        boolean showRates = state == R.string.connected && traffic != null;
+        String text = getString(state);
+        if (showRates) {
+            text = getString(R.string.notification_rates, TrafficMeter.format(traffic.downRate()),
+                    TrafficMeter.format(traffic.upRate()));
+        }
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_n)
-                .setContentTitle(getString(R.string.app_name))
-                .setContentText(getString(state))
+                .setContentTitle(getString(showRates ? R.string.connected : R.string.app_name))
+                .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -108,7 +119,7 @@ public final class TunnelService extends VpnService {
         super.onDestroy();
     }
 
-    private ParcelFileDescriptor establishVpn() throws Exception {
+    private Builder vpnBuilder() {
         return new Builder()
                 .setSession(getString(R.string.app_name))
                 .setMtu(NaiveCore.MTU)
@@ -117,10 +128,18 @@ public final class TunnelService extends VpnService {
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
                 .addDnsServer(NaiveCore.DNS)
-                // Naive runs under our UID and needs the physical network for its upstream.
-                .addDisallowedApplication(getPackageName())
-                .setMetered(false)
-                .establish();
+                .setMetered(false);
+    }
+
+    private boolean applyScope(Builder builder) throws PackageManager.NameNotFoundException {
+        return AppScope.load(this).configure(getPackageName(), name -> {
+            if (!AppScope.eligible(getPackageManager().getApplicationInfo(name, 0))) return false;
+            builder.addAllowedApplication(name);
+            return true;
+        }, name -> {
+            builder.addDisallowedApplication(name);
+            return true;
+        });
     }
 
     private final class Session implements Runnable {
@@ -138,30 +157,75 @@ public final class TunnelService extends VpnService {
             if (running != null) running.interrupt();
         }
 
-        private void monitorTunnel(NaiveCore core) throws InterruptedException {
-            int last = 0;
-            do {
-                int failure = core.problem();
-                int state = failure == 0 ? R.string.connected : failure;
-                if (last != state) {
-                    MAIN.post(() -> {
-                        if (session != this || stopReason != 0) return;
-                        if (status == R.string.connecting) startedAt = SystemClock.elapsedRealtime();
-                        publish(state, id);
-                        getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(state));
-                    });
-                    last = state;
-                }
-            } while (stopReason == 0 && TProxyService.TProxyIsRunning() && !core.exited());
+        private void update(int state, TrafficMeter.Sample sample) {
+            if (session != this || stopReason != 0) return;
+            boolean notify = status != state || traffic == null || traffic.downRate() != sample.downRate()
+                    || traffic.upRate() != sample.upRate();
+            traffic = sample;
+            if (status != state) {
+                if (status == R.string.connecting) startedAt = SystemClock.elapsedRealtime();
+                publish(state, id);
+            } else if (trafficListener != null) {
+                trafficListener.run();
+            }
+            if (notify) getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(state));
+        }
+
+        private TrafficMeter.Sample saveTotals(NodeStore store, TrafficMeter.Sample sample, TrafficMeter.Sample saved) {
+            if (sample.down() == 0 && sample.up() == 0) return saved;
+            if (saved != null && sample.down() == saved.down() && sample.up() == saved.up()) return saved;
+            try {
+                store.saveTraffic(id, sample.totalDown(), sample.totalUp());
+                return sample;
+            } catch (SQLiteException ignored) {
+                // A full disk must not interrupt the VPN. The next save uses absolute totals.
+                return saved;
+            }
+        }
+
+        private void monitorTunnel(NaiveCore core, NodeStore store, TrafficMeter meter)
+                throws InterruptedException {
+            int lastState = 0;
+            long savedAt = SystemClock.elapsedRealtime();
+            TrafficMeter.Sample last = null;
+            TrafficMeter.Sample saved = null;
+            try {
+                do {
+                    int failure = core.problem();
+                    int state = failure == 0 ? R.string.connected : failure;
+                    long now = SystemClock.elapsedRealtime();
+                    TrafficMeter.Sample sample = meter.sample(TProxyService.TProxyGetStats(), now);
+                    if (lastState != state || !sample.equals(last)) {
+                        MAIN.post(() -> update(state, sample));
+                        last = sample;
+                        lastState = state;
+                    }
+                    if (now - savedAt >= 30_000) {
+                        saved = saveTotals(store, sample, saved);
+                        savedAt = now;
+                    }
+                } while (stopReason == 0 && TProxyService.TProxyIsRunning() && !core.exited());
+            } finally {
+                // Native teardown zeroes the counters, so sample before stopping the adapter.
+                TrafficMeter.Sample end = meter.sample(TProxyService.TProxyGetStats(), SystemClock.elapsedRealtime());
+                saveTotals(store, end, saved);
+            }
         }
 
         @Override public void run() {
             thread = Thread.currentThread();
-            int error = R.string.node_error;
+            int error = R.string.service_error;
             try (NodeStore store = new NodeStore(TunnelService.this);
                  NaiveCore core = new NaiveCore(TunnelService.this)) {
                 if (stopReason != 0) return;
+                Builder builder = vpnBuilder();
+                if (!applyScope(builder)) {
+                    error = R.string.apps_unavailable;
+                    return;
+                }
+                error = R.string.node_error;
                 String proxy = store.proxy(id);
+                TrafficMeter meter = store.meter(id);
                 error = R.string.core_error;
                 int startupError = core.start(proxy);
                 if (startupError != 0) {
@@ -172,7 +236,7 @@ public final class TunnelService extends VpnService {
 
                 error = R.string.service_error;
                 String config = core.writeTunnelConfig();
-                try (ParcelFileDescriptor tun = establishVpn()) {
+                try (ParcelFileDescriptor tun = builder.establish()) {
                     if (tun == null || stopReason != 0) return;
                     if (!TProxyService.TProxyStartService(config, tun.getFd())) return;
                     try {
@@ -180,7 +244,7 @@ public final class TunnelService extends VpnService {
                         Thread.sleep(150);
                         if (!TProxyService.TProxyIsRunning()) return;
                         error = R.string.tunnel_error;
-                        monitorTunnel(core);
+                        monitorTunnel(core, store, meter);
                     } finally {
                         TProxyService.TProxyStopService();
                     }

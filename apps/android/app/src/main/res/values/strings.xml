@@ -34,4 +34,22 @@
     <string name="bad_certificate">节点证书无效</string>
     <string name="auth_error">节点认证失败</string>
     <string name="unreachable">无法连接节点</string>
+    <string name="scope">代理范围</string>
+    <string name="all_apps">全部应用</string>
+    <string name="selected_count">已选 %1$d 个应用</string>
+    <string name="only_selected">仅代理选中应用</string>
+    <string name="search_apps">搜索应用或包名</string>
+    <string name="apps_loading">正在加载…</string>
+    <string name="apps_empty">没有匹配的应用</string>
+    <string name="apps_unavailable">请重新选择代理应用</string>
+    <string name="save_count">保存 (%1$d)</string>
+    <string name="download">↓ 下载</string>
+    <string name="upload">↑ 上传</string>
+    <string name="speed">实时</string>
+    <string name="session">本次</string>
+    <string name="lifetime">累计</string>
+    <string name="rate">%1$s/s</string>
+    <string name="notification_rates">↓ %1$s/s　 ↑ %2$s/s</string>
+    <string name="reset_traffic">清零流量</string>
+    <string name="reset_prompt">清零“%1$s”的累计流量？</string>
 </resources>

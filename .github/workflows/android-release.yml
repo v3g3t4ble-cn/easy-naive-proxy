@@ -71,9 +71,13 @@ jobs:
           cat > notes.md <<EOF
           [下载 $APK]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$tag/$APK) · Android 10 及以上 · ARM64 / x86_64
 
-          点击「＋」填写名称和节点 URL，保存后点击电源按钮并允许系统 VPN 请求。支持 HTTPS / QUIC 节点、后台连接和通知栏断开。仅转发 TCP，普通 UDP 不可用。
+          点击「＋」填写名称和节点 URL，保存后点击电源按钮并允许系统 VPN 请求。支持 HTTPS / QUIC 节点，仅转发 TCP。
 
-          预览版使用临时测试签名。若无法覆盖安装，请先保留节点 URL，卸载旧版会清除节点。
+          - **按应用代理**。断开 VPN 后点击右上角「全部应用」，可按名称或包名搜索并勾选需要代理的应用。
+          - **实时网速**。首页和通知栏显示下载、上传速度，约每秒更新一次。
+          - **流量统计**。首页显示本次连接用量和节点累计用量。断开后可在节点菜单中清零。
+
+          **升级前请保留节点 URL。** 预览版使用临时测试签名，可能需要卸载旧版才能安装。卸载会清除本地节点、应用选择和流量统计。
 
           [使用说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$tag/apps/android/README.md) · [原始构建]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD_RUN) · [SHA256SUMS]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$tag/SHA256SUMS)
           EOF

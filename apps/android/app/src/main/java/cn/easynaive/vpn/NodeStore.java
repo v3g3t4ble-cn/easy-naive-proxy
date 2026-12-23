@@ -25,12 +25,16 @@ final class NodeStore extends SQLiteOpenHelper {
         final String name;
         final String endpoint;
         final boolean quic;
+        final long totalDown;
+        final long totalUp;
 
         Node(Cursor row) {
             id = row.getLong(0);
             name = row.getString(1);
             endpoint = row.getString(2);
             quic = row.getInt(3) == 1;
+            totalDown = row.getLong(4);
+            totalUp = row.getLong(5);
         }
     }
 
@@ -38,25 +42,44 @@ final class NodeStore extends SQLiteOpenHelper {
     private static final String CIPHER = "AES/GCM/NoPadding";
 
     NodeStore(Context context) {
-        super(context.getApplicationContext(), "nodes.db", null, 1);
+        super(context.getApplicationContext(), "nodes.db", null, 2);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE nodes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, " +
-                "endpoint TEXT NOT NULL, quic INTEGER NOT NULL, iv BLOB NOT NULL, secret BLOB NOT NULL)");
+                "endpoint TEXT NOT NULL, quic INTEGER NOT NULL, iv BLOB NOT NULL, secret BLOB NOT NULL, " +
+                "downloaded INTEGER NOT NULL DEFAULT 0, uploaded INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Unknown database version");
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE nodes ADD COLUMN downloaded INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE nodes ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0");
+        }
     }
 
     List<Node> list() {
         List<Node> nodes = new ArrayList<>();
         try (Cursor rows = getReadableDatabase().rawQuery(
-                "SELECT id, name, endpoint, quic FROM nodes ORDER BY id", null)) {
+                "SELECT id, name, endpoint, quic, downloaded, uploaded FROM nodes ORDER BY id", null)) {
             while (rows.moveToNext()) nodes.add(new Node(rows));
         }
         return nodes;
+    }
+
+    TrafficMeter meter(long id) {
+        try (Cursor row = getReadableDatabase().rawQuery(
+                "SELECT downloaded, uploaded FROM nodes WHERE id=?", new String[]{Long.toString(id)})) {
+            if (!row.moveToFirst()) throw new IllegalStateException();
+            return new TrafficMeter(row.getLong(0), row.getLong(1));
+        }
+    }
+
+    void saveTraffic(long id, long downloaded, long uploaded) {
+        ContentValues row = new ContentValues();
+        row.put("downloaded", downloaded);
+        row.put("uploaded", uploaded);
+        getWritableDatabase().update("nodes", row, "id=?", new String[]{Long.toString(id)});
     }
 
     private static synchronized SecretKey key() throws Exception {
