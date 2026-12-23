@@ -2,6 +2,7 @@
 name = "easy-naive-proxy"
 version = "0.1.11"
 edition = "2021"
+authors = ["v3g3t4ble-cn"]
 license = "BSD-3-Clause"
 
 [build-dependencies]

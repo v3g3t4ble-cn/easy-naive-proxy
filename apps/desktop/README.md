@@ -4,15 +4,15 @@
 
 ## 安装与运行
 
-解压适合本机系统和处理器的压缩包。Windows 和 Linux 便携版需要保留解压后的目录结构，主程序和 `naive` 内核应放在同一目录。
+在 [GitHub Releases](https://github.com/v3g3t4ble-cn/easy-naive-proxy/releases/latest) 按操作系统和处理器架构下载客户端。Windows 和 Linux 便携版需要保留解压后的目录结构，主程序和 `naive` 内核应放在同一目录。
 
 | 系统 | 启动方法 | 托盘操作 |
 | --- | --- | --- |
-| macOS 13 及以上 | 通用包支持 Apple Silicon 和 Intel。将 `Easy Naive Proxy.app` 放入「应用程序」并打开 | 点击屏幕右上角菜单栏的 N 图标，选择「显示主窗口」 |
-| Windows x64 | 保留同目录的 `WebView2Loader.dll`，运行 `easy-naive-proxy.exe`，需要 WebView2 运行时 | 左键点击通知区域图标显示主窗口，右键打开菜单 |
-| Linux x64 / ARM64 | 在图形桌面中运行 `./easy-naive-proxy`，便携包需要 glibc 2.34 或更高版本、GTK 3、WebKitGTK 4.1 和 D-Bus | 在支持 StatusNotifierItem 的面板中打开菜单，点击方式取决于桌面环境 |
+| macOS 13 及以上 | 打开通用 DMG 或解压 ZIP，支持 Apple Silicon 和 Intel。将 `Easy Naive Proxy.app` 放入「应用程序」并打开 | 点击屏幕右上角菜单栏的 N 图标，选择「显示主窗口」 |
+| Windows x64 | 运行 `setup.exe` 安装包，或解压 ZIP 后运行 `easy-naive-proxy.exe`。需要 WebView2 运行时 | 左键点击通知区域图标显示主窗口，右键打开菜单 |
+| Linux x64 / ARM64 | 使用发行版的包管理器安装 DEB 或 RPM，也可解压 tar.gz 并运行 `./easy-naive-proxy`。便携包在 Ubuntu 24.04 上构建，需要兼容的 glibc、GTK 3、WebKitGTK 4.1 和 D-Bus | 在支持 StatusNotifierItem 的面板中打开菜单，点击方式取决于桌面环境 |
 
-从网址下载配置和检测连接需要系统 `curl`。macOS 包使用本地签名，未经过 Apple 公证。Windows 便携包未签名。
+从网址下载配置和检测连接需要系统 `curl`。macOS 包使用本地签名，未经过 Apple 公证。Windows 安装包和便携包未签名。可将下载文件的 SHA-256 与同一版本的 `SHA256SUMS` 对照。
 
 ## 托盘与后台运行
 
@@ -135,6 +135,14 @@ pnpm exec tauri build --bundles app
 ```
 
 Windows 和 Linux 可在目标系统上使用 `pnpm package` 打包。编译 Linux 客户端还需要 D-Bus、GTK 3 和 WebKitGTK 4.1 的开发包。准备便携版时，将 `src-tauri/target/release/` 下的主程序、对应平台的内核以及仓库根目录的 `LICENSE` 放在同一目录。
+
+## GitHub Actions 构建与发布
+
+[Desktop builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/desktop.yml) 使用四个构建环境，分别生成 macOS 通用包、Windows x64 包及 Linux x64 和 ARM64 包。每个平台都会运行前端测试、Rust 测试和本机 SOCKS5 转发测试。
+
+- 推送桌面代码或工作流变更到 `main` 后，可在构建记录的 Artifacts 中下载各平台文件及校验值。单独修改本 README 不会触发构建。
+- 手动构建时，选择 **Run workflow** 和 `main`。默认只构建，勾选 **Publish** 后，工作流会在四个平台测试通过、十个文件校验通过后创建版本标签并公开发布。
+- 也可直接推送与桌面版本一致的 `v主版本.次版本.修订号` 标签触发发布。发布前同步更新 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`。工作流不会覆盖已发布的版本。
 
 ## 测试
 

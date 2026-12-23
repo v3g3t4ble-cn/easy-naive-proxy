@@ -6,6 +6,8 @@ Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 
 
 ## 桌面客户端
 
+前往 [GitHub Releases](https://github.com/v3g3t4ble-cn/easy-naive-proxy/releases/latest) 下载 macOS 通用版、Windows x64 版或 Linux x64 / ARM64 版。各平台的构建和校验结果可在 [Desktop builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/desktop.yml) 查看。
+
 桌面客户端支持管理多个 HTTPS / QUIC 节点。点击「添加节点」，填写名称和 [URL](apps/desktop/README.md#从-url-导入节点) 即可。也可以直接在主窗口粘贴 URL，再填写名称并按回车。连接后只启动一个 SOCKS5 代理，默认地址为 `127.0.0.1:65500`。客户端不会改动系统代理设置。
 
 节点和偏好设置保存在本机 SQLite 数据库 `nodes.sqlite3`。数据库包含明文密码，请妥善保管备份。文件位置和旧节点迁移方法见[本地数据与升级](apps/desktop/README.md#本地数据与升级)。

@@ -1,4 +1,4 @@
-// Obtain exactly one executable from a checksum-pinned upstream release.
+// Prepare Tauri sidecars from a checksum-pinned upstream release or NAIVE_BIN.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -25,28 +25,56 @@ const platforms = {
 }
 const host = execFileSync('rustc', ['--print', 'host-tuple'], { encoding: 'utf8' }).trim()
 const folder = fileURLToPath(new URL('../src-tauri/binaries/', import.meta.url))
-mkdirSync(folder, { recursive: true })
-const suffix = host.includes('windows') ? '.exe' : ''
-const target = join(folder, 'naive-' + host + suffix)
-if (process.env.NAIVE_BIN) {
-  copyFileSync(process.env.NAIVE_BIN, target)
-} else {
-  if (!platforms[host]) throw new Error('请设置 NAIVE_BIN 指向当前平台编译好的 naive')
-  const [platform, expected] = platforms[host]
+const universal = process.argv.includes('--universal')
+const macArch = { 'aarch64-apple-darwin': 'arm64', 'x86_64-apple-darwin': 'x86_64' }
+const local = process.env.NAIVE_BIN
+if (universal && !macArch[host]) throw new Error('--universal 仅适用于 macOS')
+
+function download(triple, dir) {
+  if (!platforms[triple]) throw new Error('请设置 NAIVE_BIN 指向当前平台编译好的 naive')
+  const [platform, expected] = platforms[triple]
   const stem = 'naiveproxy-' + tag + '-' + platform
   const asset = stem + (suffix ? '.zip' : '.tar.xz')
-  const dir = mkdtempSync(join(tmpdir(), 'easy-naive-'))
-  try {
-    const archive = join(dir, asset)
-    const url = 'https://github.com/klzgrad/naiveproxy/releases/download/' + tag + '/' + asset
-    execFileSync('curl', ['--disable', '-fsSL', '--retry', '2', '--max-time', '180', '-o', archive, url])
-    const hash = createHash('sha256').update(readFileSync(archive)).digest('hex')
-    if (hash !== expected) throw new Error('NaiveProxy 压缩包校验失败')
-    execFileSync('tar', ['-xf', archive, '-C', dir, stem + '/naive' + suffix])
-    copyFileSync(join(dir, stem, 'naive' + suffix), target)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const archive = join(dir, asset)
+  const url = 'https://github.com/klzgrad/naiveproxy/releases/download/' + tag + '/' + asset
+  execFileSync('curl', ['--disable', '-fsSL', '--retry', '2', '--max-time', '180', '-o', archive, url])
+  const hash = createHash('sha256').update(readFileSync(archive)).digest('hex')
+  if (hash !== expected) throw new Error('NaiveProxy 压缩包校验失败 ' + asset)
+  execFileSync('tar', ['-xf', archive, '-C', dir, stem + '/naive' + suffix])
+  return join(dir, stem, 'naive' + suffix)
 }
-chmodSync(target, 0o755)
-console.log(execFileSync(target, ['--version'], { encoding: 'utf8' }).trim(), host)
+
+const dir = mkdtempSync(join(tmpdir(), 'easy-naive-'))
+try {
+  const binaries = new Map()
+  for (const triple of universal ? Object.keys(macArch) : [host]) {
+    if (local && universal) {
+      const thin = join(dir, triple)
+      execFileSync('lipo', [local, '-thin', macArch[triple], '-output', thin])
+      binaries.set(triple, thin)
+    } else {
+      binaries.set(triple, local || download(triple, dir))
+    }
+  }
+  if (universal) {
+    const merged = join(dir, 'naive')
+    execFileSync('lipo', ['-create', ...binaries.values(), '-output', merged])
+    execFileSync('lipo', [merged, '-verify_arch', ...Object.values(macArch)])
+    execFileSync('codesign', ['--force', '--sign', '-', merged])
+    execFileSync('codesign', ['--verify', '--strict', '--all-architectures', merged])
+    binaries.set('universal-apple-darwin', merged)
+  }
+
+  mkdirSync(folder, { recursive: true })
+  for (const [triple, source] of binaries) {
+    const target = join(folder, 'naive-' + triple + suffix)
+    copyFileSync(source, target)
+    chmodSync(target, 0o755)
+    // The other slice may require Rosetta or an Apple Silicon host.
+    if (triple === host || triple === 'universal-apple-darwin') {
+      console.log(execFileSync(target, ['--version'], { encoding: 'utf8' }).trim(), triple)
+    }
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}

@@ -1,0 +1,194 @@
+name: Desktop builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    paths:
+      - 'apps/desktop/**'
+      - '!apps/desktop/README.md'
+      - '.github/workflows/desktop.yml'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the desktop version from main to GitHub Releases'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A manual release can replace an automatic build of the same revision.
+concurrency:
+  group: desktop-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: ${{ inputs.publish == true }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: mac-universal
+            runner: macos-15
+          - platform: windows-x64
+            runner: windows-2025
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: apps/desktop
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libdbus-1-dev libssl-dev curl xz-utils rpm rpm2cpio cpio binutils
+      - name: Install toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+      - name: Test frontend
+        run: pnpm test
+      - name: Build macOS universal
+        if: runner.os == 'macOS'
+        run: |
+          node scripts/core.mjs --universal
+          pnpm exec tauri build --ci --target universal-apple-darwin --bundles app -- --locked
+          bash scripts/package-macos.sh
+      - name: Build Windows installer and portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/core.mjs
+          pnpm exec tauri build --ci --bundles nsis -- --locked
+          ./scripts/package-windows.ps1
+      - name: Build Linux DEB, RPM and portable archive
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/core.mjs
+          pnpm exec tauri build --ci --bundles deb,rpm -- --locked
+          bash scripts/package-linux.sh
+      - name: Test Rust client and local SOCKS5 forwarding
+        working-directory: apps/desktop/src-tauri
+        run: |
+          host=$(rustc --print host-tuple)
+          export NAIVE_TEST_BIN="binaries/naive-$host"
+          args=()
+          if [[ "$RUNNER_OS" == Windows ]]; then NAIVE_TEST_BIN+=.exe; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then args+=(--target "$host"); fi
+          cargo test --release --locked --features tauri/custom-protocol "${args[@]}" -- --include-ignored
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: apps/desktop/release/*
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    name: Verify packages and checksums
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: apps/desktop
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: release
+          merge-multiple: true
+      - name: Check versions and all ten release files
+        id: check
+        run: |
+          version=$(node -p 'require("./apps/desktop/package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')" == "$version" ]]
+          grep -Fxq "version = \"$version\"" apps/desktop/src-tauri/Cargo.toml
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$GITHUB_REF_NAME" == "v$version" ]]; fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          cd release
+          base="Easy-Naive-Proxy-$version"
+          files=("$base"-mac-universal.{dmg,zip} "$base"-windows-x64{.zip,-setup.exe}
+                 "$base"-linux-{x64,arm64}.{deb,rpm,tar.gz})
+          actual=(*)
+          [[ ${#actual[@]} == ${#files[@]} ]]
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums
+          path: release/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ needs.verify.outputs.tag }}
+    needs: verify
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.ref == 'refs/heads/main' && inputs.publish == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish verified files without replacing an existing release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          sha256sum -c SHA256SUMS
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref')
+            if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+              echo "::error::Tag $TAG already exists"
+              exit 1
+            fi
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          桌面客户端支持通过名称和 URL 添加节点，连接信息保存在本机 SQLite 数据库。关闭窗口后可从托盘恢复，默认 SOCKS5 地址为 127.0.0.1:65500。
+
+          | 系统 | 下载 |
+          | --- | --- |
+          | macOS 13+，Apple Silicon 和 Intel | 通用 DMG 或 ZIP，本地签名，未公证 |
+          | Windows x64 | 安装程序或便携 ZIP，未签名，需要 WebView2 |
+          | Linux x64 和 ARM64 | 按架构选择 DEB、RPM 或 tar.gz |
+
+          [安装与使用说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$TAG/apps/desktop/README.md) · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
+
+          SHA256SUMS 包含全部十个发行文件的校验值。GitHub 自动生成的源码包不含可执行程序。
+          EOF
+          gh release create "$TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Easy Naive Proxy $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" Easy-Naive-Proxy-* SHA256SUMS
