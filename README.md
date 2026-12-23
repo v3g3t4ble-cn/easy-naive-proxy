@@ -1,155 +1,85 @@
-# NaïveProxy ![build workflow](https://github.com/klzgrad/naiveproxy/actions/workflows/build.yml/badge.svg)
+# Easy Naive Proxy
 
-NaïveProxy uses Chromium's network stack to camouflage traffic with strong censorship resistance and low detectability. Reusing Chrome's stack also ensures best practices in performance and security.
+Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 的二次开发项目。它使用 Chromium 网络栈，在本机提供 SOCKS5 和 HTTP 代理。应用可以通过这两个入口直连目标，也可以经由配置好的上游代理转发请求。
 
-The following traffic attacks are mitigated by using Chromium's network stack:
+命令行程序沿用上游名称 `naive`。如果你想修改代理逻辑，可以直接从 [src/net/tools/naive/](src/net/tools/naive/) 开始。
 
-* Website fingerprinting / traffic classification: mitigated by [traffic multiplexing in HTTP/2](https://arxiv.org/abs/1707.00641) and parroting preambles.
-* [TLS parameter fingerprinting](https://arxiv.org/abs/1607.01639): defeated by reusing [Chrome's network stack](https://www.chromium.org/developers/design-documents/network-stack).
-* [Active probing](https://ensa.fi/active-probing/): defeated by *application fronting*, i.e. hiding proxy servers behind a commonly used frontend server with application-layer routing.
-* Length-based traffic analysis: mitigated by padding and fragmentation.
+## 从源码构建
 
-## Architecture
+以下命令适用于 macOS 和 x86_64 Linux 本机编译。首次运行需要联网下载 Clang、GN 和 PGO 配置文件。
 
-[Browser → Naïve client] ⟶ Censor ⟶ [Frontend → Naïve server] ⟶ Internet
+- **macOS** 需要 Xcode、Python 3、setuptools 和 Ninja。使用 Homebrew 时可运行 `brew install ninja ccache`。
+- **Ubuntu** 可运行 `sudo apt install build-essential python3 curl unzip xz-utils ninja-build pkg-config ccache openssl`。
 
-NaïveProxy uses Chromium's network stack to parrot traffic between regular Chrome browsers and standard frontend servers.
-
-The frontend server can be any well-known reverse proxy that is able to route HTTP/2 traffic based on HTTP authorization headers, preventing active probing of proxy existence. Known ones include Caddy with its forwardproxy plugin and HAProxy.
-
-The Naïve server here works as a forward proxy and a packet length padding layer. Caddy forwardproxy is also a forward proxy but it lacks a padding layer. A [fork](https://github.com/klzgrad/forwardproxy) adds the NaïveProxy padding layer to forwardproxy, combining both in one.
-
-## Download NaïveProxy
-
-Download [here](https://github.com/klzgrad/naiveproxy/releases/latest). Supported platforms include: Windows, Android (with [Exclave](https://github.com/dyhkwong/Exclave), [husi](https://github.com/xchacha20-poly1305/husi), [NekoBox](https://github.com/MatsuriDayo/NekoBoxForAndroid)), Linux, Mac OS, and OpenWrt ([support status](https://github.com/klzgrad/naiveproxy/wiki/OpenWrt-Support)).
-
-Users should always use the latest version to keep signatures identical to Chrome.
-
-Build from source: Please see [.github/workflows/build.yml](https://github.com/klzgrad/naiveproxy/blob/master/.github/workflows/build.yml).
-
-## Server setup
-
-The following describes the naïve fork of Caddy forwardproxy setup.
-
-Download [here](https://github.com/klzgrad/forwardproxy/releases/latest) or build from source:
 ```sh
-go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
-~/go/bin/xcaddy build --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@naive
+git clone https://github.com/v3g3t4ble-cn/easy-naive-proxy.git
+cd easy-naive-proxy/src
+./get-clang.sh
+./build.sh
+./out/Release/naive --version
 ```
 
-Example Caddyfile (replace `user` and `pass` accordingly):
-```
-{
-  order forward_proxy before file_server
-  log {
-    exclude http.log.error # Avoid logging user activity
-  }
-}
-:443, example.com {
-  tls me@example.com
-  encode
-  forward_proxy {
-    basic_auth user pass
-    hide_ip
-    hide_via
-    probe_resistance
-  }
-  file_server {
-    root /var/www/html
-  }
-}
-```
-`:443` must appear first for this Caddyfile to work. See Caddyfile [docs](https://caddyserver.com/docs/caddyfile/directives/tls) for customizing TLS certificates. For more advanced usage consider using [JSON for Caddy 2's config](https://caddyserver.com/docs/json/).
+看到版本号即表示程序可以启动。后续命令都在 `src/` 目录下执行。Windows、Android 和 OpenWrt 的构建参数见 [构建工作流](.github/workflows/build.yml)。
 
-Run with the Caddyfile:
-```
-sudo setcap cap_net_bind_service=+ep ./caddy
-./caddy start
+## 在本机试运行
+
+没有上游代理也可以验证本地转发。先启动一个仅监听本机的 SOCKS5 代理。
+
+```sh
+./out/Release/naive --listen=socks://127.0.0.1:1080
 ```
 
-See also [Systemd unit example](https://github.com/klzgrad/naiveproxy/wiki/Run-Caddy-as-a-daemon) and [HAProxy setup](https://github.com/klzgrad/naiveproxy/wiki/HAProxy-Setup).
+另开一个终端，通过这个端口请求示例网站。
 
-## Client setup
+```sh
+curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com
+```
 
-Run `./naive` with the following `config.json` to get a SOCKS5 proxy at local port 1080.
+收到 HTTP 响应头说明请求已通过本地代理。此时 `naive` 直接连接目标网站。按 `Ctrl+C` 停止代理，释放端口后再运行下面的示例或测试。
+
+## 连接上游代理
+
+如果已有支持 CONNECT 的 HTTPS 代理，将以下配置保存到仓库外的 `~/easy-naive-proxy.json`，并替换示例中的用户名、密码和域名。仓库内的 [config.json](src/config.json) 会随程序打包，请勿在其中填写真实凭据。
+
 ```json
 {
-  "listen": "socks://127.0.0.1:1080",
-  "proxy": "https://user:pass@example.com"
+  "listen": [
+    "socks://127.0.0.1:1080",
+    "http://127.0.0.1:8080"
+  ],
+  "proxy": "https://user:password@proxy.example.com"
 }
 ```
 
-Or `quic://user:pass@example.com`, if it works better. See also [parameter usage](https://github.com/klzgrad/naiveproxy/blob/master/USAGE.txt) and [performance tuning](https://github.com/klzgrad/naiveproxy/wiki/Performance-Tuning).
-
-## Third-party integration
-
-* [v2rayN](https://github.com/2dust/v2rayN), GUI client
-
-## Notes for downstream
-
-Do not use the master branch to track updates, as it rebases from a new root commit for every new Chrome release. Use stable releases and the associated tags to track new versions, where short release notes are also provided.
-
-## Padding protocol, an informal specification
-
-The design of this padding protocol opts for low overhead and easier implementation, in the belief that proliferation of expendable, improvised circumvention protocol designs is a better logistical impediment to censorship research than sophisticated designs.
-
-### Proxy payload padding
-
-NaïveProxy proxies bidirectional streams through HTTP/2 (or HTTP/3) CONNECT tunnels. The bidirectional streams operate in a sequence of reads and writes of data. The first `kFirstPaddings` (8) reads and writes in a bidirectional stream after the stream is established are padded in this format:
-```c
-struct PaddedData {
-  uint8_t original_data_size_high;  // original_data_size / 256
-  uint8_t original_data_size_low;  // original_data_size % 256
-  uint8_t padding_size;
-  uint8_t original_data[original_data_size];
-  uint8_t zeros[padding_size];
-};
+```sh
+./out/Release/naive "$HOME/easy-naive-proxy.json"
 ```
-`padding_size` is a random integer uniformally distributed in [0, `kMaxPaddingSize`] (`kMaxPaddingSize`: 255). `original_data_size` cannot be greater than 65535, or it has to be split into several reads or writes.
 
-`kFirstPaddings` is chosen to be 8 to flatten the packet length distribution spikes formed from common initial handshakes:
-- Common client initial sequence: 1. TLS ClientHello; 2. TLS ChangeCipherSpec, Finished; 3. H2 Magic, SETTINGS, WINDOW_UPDATE; 4. H2 HEADERS GET; 5. H2 SETTINGS ACK.
-- Common server initial sequence: 1. TLS ServerHello, ChangeCipherSpec, ...; 2. TLS Certificate, ...; 3. H2 SETTINGS; 4. H2 WINDOW_UPDATE; 5. H2 SETTINGS ACK; 6. H2 HEADERS 200 OK.
+此时两个端口共用同一个上游。将应用的 SOCKS5 代理设为 `127.0.0.1:1080`，或将 HTTP 代理设为 `127.0.0.1:8080`。如果服务端支持 HTTP/3，可以把 `proxy` 的协议改为 `quic://`。
 
-Further reads and writes after `kFirstPaddings` are unpadded to avoid performance overhead. Also later packet lengths are usually considered less informative.
+不带参数启动时，程序读取当前工作目录下的 `config.json`。完整参数见 [USAGE.txt](USAGE.txt)。自行搭建服务端可参考 [上游的 Caddy 配置](https://github.com/klzgrad/naiveproxy#server-setup)。
 
-### H2 RST_STREAM frame padding
+## 二次开发
 
-In experiments, NaïveProxy tends to send too many RST_STREAM frames per session, an uncommon behavior from regular browsers. To solve this, an END_STREAM DATA frame padded with total length distributed in [48, 72] is prepended to the RST_STREAM frame so it looks like a HEADERS frame. The server often replies to this with a WINDOW_UPDATE because padding is accounted in flow control. Whether this results in a new uncommon behavior is still unclear.
+| 想修改的功能 | 代码入口 |
+| --- | --- |
+| 程序启动与监听端口 | [naive_proxy_bin.cc](src/net/tools/naive/naive_proxy_bin.cc) |
+| 命令行和 JSON 配置解析 | [naive_command_line.cc](src/net/tools/naive/naive_command_line.cc)、[naive_config.cc](src/net/tools/naive/naive_config.cc) |
+| 客户端连接与数据转发 | [naive_proxy.cc](src/net/tools/naive/naive_proxy.cc)、[naive_connection.cc](src/net/tools/naive/naive_connection.cc) |
+| SOCKS5 和 HTTP 握手 | [socks5_server_socket.cc](src/net/tools/naive/socks5_server_socket.cc)、[http_proxy_server_socket.cc](src/net/tools/naive/http_proxy_server_socket.cc) |
+| 配置、认证和代理链的集成测试 | [tests/basic.py](tests/basic.py) |
 
-### H2 HEADERS frame padding
+`./build.sh` 会清空对应的构建目录。首次构建成功后，修改 C++ 代码可以直接用 Ninja 增量编译，再运行本地 HTTP 和 HTTPS 集成测试。测试需要 `curl`、`openssl` 和空闲的 1080 端口。
 
-The CONNECT request and response frames are too short and too uncommon. To make its length similar to realistic HEADERS frames, a `padding` header is filled with a sequence of symbols that are not Huffman coded and are pseudo-random enough to avoid being indexed. The length of the padding sequence is randomly distributed in [16, 32] (request) or [30, 62] (response).
+```sh
+ninja -C out/Release naive
+../tests/basic.sh out/Release/naive
+```
 
-### Opt-in of padding protocol
+需要调试时运行 `./build.sh debug`，生成的程序位于 `out/Debug/naive`。
 
-NaïveProxy clients should interoperate with any regular HTTP/2 proxies unaware of this padding protocol. NaïveProxy servers (i.e. any proxy server capable of the this padding protocol) should interoperate with any regular HTTP/2 clients (e.g. regular browsers) unaware of this padding protocol.
+## 上游与许可
 
-NaïveProxy servers and clients determines whether the counterpart is capable of this padding protocol by the presence of the `padding` header in the CONNECT request and response respectively. The padding protocol is enabled only if the `padding` header exists.
+本项目基于 [klzgrad/naiveproxy](https://github.com/klzgrad/naiveproxy)，当前使用的 Chromium 版本见 [CHROMIUM_VERSION](CHROMIUM_VERSION)。上游在切换 Chromium 版本时会重建 `master` 的提交历史，升级时建议按[稳定版本标签](https://github.com/klzgrad/naiveproxy/releases)核对变更。
 
-The first CONNECT request to a server cannot use "Fast Open" to send payload before response, because the server's padding capability has not been determined from the first response and it's unknown whether to send padded or unpadded payload for Fast Open.
-
-## Changes from Chromium upstream
-
-- Minimize source code and build size (0.3% of the original)
-- Disable exceptions and RTTI, except on Mac and Android.
-- Support OpenWrt builds
-- (Android, Linux) Use the builtin verifier instead of the system verifier (drop dependency of NSS on Linux) and read the system trust store from (following Go's behavior in crypto/x509/root_unix.go and crypto/x509/root_linux.go):
-  - The file in environment variable SSL_CERT_FILE
-  - The first available file of
-    -  /etc/ssl/certs/ca-certificates.crt (Debian/Ubuntu/Gentoo etc.)
-    -  /etc/pki/tls/certs/ca-bundle.crt (Fedora/RHEL 6)
-    -  /etc/ssl/ca-bundle.pem (OpenSUSE)
-    -  /etc/pki/tls/cacert.pem (OpenELEC)
-    -  /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem (CentOS/RHEL 7)
-    -  /etc/ssl/cert.pem (Alpine Linux)
-  - Files in the directory of environment variable SSL_CERT_DIR
-  - Files in the first available directory of
-    -  /etc/ssl/certs (SLES10/SLES11, https://golang.org/issue/12139)
-    -  /etc/pki/tls/certs (Fedora/RHEL)
-    -  /system/etc/security/cacerts (Android)
-- Handle AIA response in PKCS#7 format
-- Allow higher socket limits for proxies
-- Force tunneling for all sockets
-- Support HTTP/2 and HTTP/3 CONNECT tunnel Fast Open using the `fastopen` header
-- Pad RST_STREAM frames
+项目沿用上游的 [BSD 三条款许可证](LICENSE)。第三方组件的许可见各自目录。
