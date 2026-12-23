@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#142626">
+  <meta name="description" content="山外，一本关于雪山、林间与海岸的自然影像手记。">
+  <title>山外 · 自然影像手记</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="journal.js" defer></script>
+</head>
+<body>
+  <div class="landscapes" aria-hidden="true">
+    <img src="images/ridge.jpg" alt="" fetchpriority="high" class="active">
+    <img src="images/forest.jpg" alt="" fetchpriority="low">
+    <img src="images/shore.jpg" alt="" fetchpriority="low">
+  </div>
+  <header>
+    <a class="brand" href="./" aria-label="山外首页">
+      <img src="mark.svg" width="52" height="40" alt="">
+      <span>山外</span>
+      <small>FIELD JOURNAL</small>
+    </a>
+    <nav aria-label="浏览">
+      <button id="index">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+        影集
+      </button>
+      <button id="about">关于</button>
+    </nav>
+  </header>
+  <main>
+    <div id="captions" aria-live="polite" aria-atomic="true">
+      <article>
+        <span class="kicker" lang="en">Alpine glow</span>
+        <h1>雪线上的余晖</h1>
+        <p>最后一缕光沿着山脊退去，蓝色从谷底升起。</p>
+        <template>
+          <p>日落前的半个钟头，山谷里已经冷了下来。我把背包垫在石头上，等一小块云从主峰前移开。谷底的溪流看不见，只听得见水声。</p>
+          <p>起初，雪坡上的光连成一片。过了一会儿，岩石的影子把它分成几小块，像有人沿着山脊点了一排灯，又从左到右一盏盏关掉。</p>
+          <p>最后只剩下峰顶的一点橙红。我低头拉上外套的拉链，再抬头时，整座山已经蓝了。</p>
+        </template>
+      </article>
+      <article hidden>
+        <span class="kicker" lang="en">After the rain</span>
+        <h1>雨停在杉林里</h1>
+        <p>林子里下了两场雨，第二场是树梢上的积水。</p>
+        <template>
+          <p>从山脚出发时，路面已经干了。走进杉林没多久，帽檐上又响起了细碎的声音。抬头能看见蓝天，脚下的石头却一块比一块湿。</p>
+          <p>风从林子深处过来，先是远处一阵沙响，接着是头顶。每棵树都把昨夜攒下的雨交了出来。几颗水珠落在蕨叶上，叶尖跟着轻轻点头。</p>
+          <p>停下来擦镜头的工夫，一束光照在小路拐弯处。雾往上升，路又往林子深处去了。</p>
+        </template>
+      </article>
+      <article hidden>
+        <span class="kicker" lang="en">At the cape</span>
+        <h1>风从海岬来</h1>
+        <p>草叶一齐倒向陆地，远处的灯塔还没有亮。</p>
+        <template>
+          <p>通往灯塔的路只够一个人走。左边是被浪打湿的黑礁石，右边是齐腰高的草。每来一阵风，草穗就把小路盖住几秒。</p>
+          <p>在海岬转弯，岛屿才从雾里露出来。几只海鸟迎着风，翅膀很久都没有动一下。我拿灯塔作参照，才看清它们正一点点往后退。</p>
+          <p>回程只花了来时一半的工夫。风在背后推着，连上坡都轻快了许多。</p>
+        </template>
+      </article>
+    </div>
+    <button class="read" id="read">阅读手记
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h19m-7-7 7 7-7 7"/></svg>
+    </button>
+  </main>
+  <footer>
+    <div class="controls">
+      <button class="circle" id="prev" aria-label="上一张">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg>
+      </button>
+      <button class="circle" id="next" aria-label="下一张">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
+      </button>
+      <div class="counter" aria-hidden="true"><span id="page">01</span><progress max="3" value="1"></progress><span>03</span></div>
+    </div>
+    <div class="strip" role="group" aria-label="切换影像">
+      <button aria-pressed="true"><img src="images/ridge.jpg" alt="雪峰映着橙红色的夕阳"></button>
+      <button aria-pressed="false"><img src="images/forest.jpg" alt="晨光穿过薄雾里的杉林"></button>
+      <button aria-pressed="false"><img src="images/shore.jpg" alt="草坡尽头的白色灯塔"></button>
+    </div>
+  </footer>
+  <dialog aria-labelledby="heading">
+    <button class="circle" id="close" aria-label="关闭" autofocus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <h2 id="heading"></h2>
+    <div id="content"></div>
+  </dialog>
+  <template id="intro">
+    <p>山外是一本小小的自然影像手记。这里收藏三个安静的瞬间，雪峰上的落日、雨后的杉林，还有海岬吹来的风。</p>
+    <p>这些风景由人工智能生成，文字是为画面写下的短篇随笔。愿你在翻页时，也能听见一点山林和海浪的声音。</p>
+  </template>
+</body>
+</html>

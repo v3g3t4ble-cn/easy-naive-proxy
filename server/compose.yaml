@@ -1,0 +1,32 @@
+name: easy-naive
+services:
+  server:
+    image: ${NAIVE_IMAGE:-easy-naive-server:local}
+    build: .
+    restart: unless-stopped
+    environment:
+      NAIVE_DOMAIN: ${NAIVE_DOMAIN:?Set NAIVE_DOMAIN in .env}
+      NAIVE_USER: ${NAIVE_USER:?Set NAIVE_USER in .env}
+      NAIVE_PASSWORD_FILE: /run/secrets/naive_password
+    secrets:
+      - source: naive_password
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+
+secrets:
+  naive_password:
+    environment: NAIVE_PASSWORD
+volumes:
+  data:

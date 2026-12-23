@@ -57,7 +57,11 @@ curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com
 
 此时两个端口共用同一个上游。将应用的 SOCKS5 代理设为 `127.0.0.1:1080`，或将 HTTP 代理设为 `127.0.0.1:8080`。如果服务端支持 HTTP/3，可以把 `proxy` 的协议改为 `quic://`。
 
-不带参数启动时，程序读取当前工作目录下的 `config.json`。完整参数见 [USAGE.txt](USAGE.txt)。自行搭建服务端可参考 [上游的 Caddy 配置](https://github.com/klzgrad/naiveproxy#server-setup)。
+不带参数启动时，程序读取当前工作目录下的 `config.json`。完整参数见 [USAGE.txt](USAGE.txt)。
+
+## Docker 服务端
+
+服务端镜像 `ghcr.io/v3g3t4ble-cn/easy-naive-proxy:latest` 支持 Linux AMD64 和 ARM64，内置 Caddy 和 Naïve forwardproxy。普通浏览器访问同一域名会打开[「山外」影集](server/site/index.html)。[服务端部署说明](server/README.md) 包含 GHCR 登录与拉取、离线导入、源码构建、域名配置和客户端连接步骤。
 
 ## 二次开发
 

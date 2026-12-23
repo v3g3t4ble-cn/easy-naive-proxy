@@ -1,0 +1,34 @@
+{
+	admin off
+	persist_config off
+	skip_install_trust
+}
+
+# CONNECT carries the destination as its authority. Keep :443 first.
+:443, {$NAIVE_DOMAIN} {
+	@tunnel method CONNECT
+	route {
+		forward_proxy @tunnel {
+			basic_auth {$NAIVE_USER} {$NAIVE_PASSWORD}
+			hide_ip
+			hide_via
+			probe_resistance
+			ports 80 443
+			acl {
+				# In addition to the plugin's loopback and private network rules.
+				deny 0.0.0.0/8 100.64.0.0/10 169.254.0.0/16 224.0.0.0/4 240.0.0.0/4
+				deny ::/128 fc00::/7 ff00::/8
+			}
+		}
+		respond @tunnel 404
+
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			Referrer-Policy "no-referrer"
+			X-Content-Type-Options "nosniff"
+		}
+		encode zstd gzip
+		file_server
+	}
+}

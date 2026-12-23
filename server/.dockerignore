@@ -1,0 +1,5 @@
+*
+!Caddyfile
+!entrypoint.sh
+!site/
+!site/**
