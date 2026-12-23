@@ -1,0 +1,82 @@
+name: Publish Android preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Android builds run ID from main
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: android-preview-release
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: ${{ inputs.build_run }}
+    steps:
+      - name: Verify the source build and download the original signed APK
+        shell: bash
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          api="repos/$GH_REPO/actions"
+          gh api "$api/runs/$BUILD_RUN" > run.json
+          jq -e --arg repo "$GH_REPO" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/android.yml" and .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' run.json
+          sha=$(jq -er .head_sha run.json)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+
+          gh api "$api/runs/$BUILD_RUN/artifacts" > artifacts.json
+          jq -e --arg sha "$sha" '
+            .total_count == 1 and .artifacts[0].expired == false and
+            .artifacts[0].workflow_run.head_sha == $sha
+          ' artifacts.json
+          apk=$(jq -er '.artifacts[0].name' artifacts.json)
+          [[ "$apk" =~ ^Easy-Naive-([0-9]+\.[0-9]+\.[0-9]+)-preview\.apk$ ]]
+          version=${BASH_REMATCH[1]}
+          id=$(jq -er '.artifacts[0].id' artifacts.json)
+          digest=$(jq -er '.artifacts[0].digest' artifacts.json)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # android.yml uploads a single APK with archive: false.
+          gh api "$api/artifacts/$id/zip" > "$apk"
+          echo "${digest#sha256:}  $apk" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          {
+            echo "APK=$apk"
+            echo "VERSION=$version"
+            echo "BUILD_SHA=$sha"
+          } >> "$GITHUB_ENV"
+      - name: Publish Android preview without changing the latest desktop release
+        shell: bash
+        run: |
+          tag="android-v$VERSION-preview"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists"
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          [下载 $APK]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$tag/$APK) · Android 10 及以上 · ARM64 / x86_64
+
+          点击「＋」填写名称和节点 URL，保存后点击电源按钮并允许系统 VPN 请求。支持 HTTPS / QUIC 节点、后台连接和通知栏断开。仅转发 TCP，普通 UDP 不可用。
+
+          预览版使用临时测试签名。若无法覆盖安装，请先保留节点 URL，卸载旧版会清除节点。
+
+          [使用说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$tag/apps/android/README.md) · [原始构建]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD_RUN) · [SHA256SUMS]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$tag/SHA256SUMS)
+          EOF
+          gh release create "$tag" --repo "$GH_REPO" --target "$BUILD_SHA" \
+            --prerelease --latest=false --title "Easy Naive Android v$VERSION 预览版" \
+            --notes-file notes.md "$APK" SHA256SUMS

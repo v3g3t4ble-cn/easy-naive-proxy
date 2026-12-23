@@ -4,7 +4,7 @@
 
 ## 安装预览版
 
-登录 GitHub，打开 [Android builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/android.yml)，进入最近一次成功的构建，在 Artifacts 下载 `Easy-Naive-版本号-preview.apk`。构建摘要中提供 SHA-256。推送 Android 源码或工作流到 main 会自动构建，也可以点击「Run workflow」手动构建。
+在 [GitHub Releases](https://github.com/v3g3t4ble-cn/easy-naive-proxy/releases?q=Android) 下载 `Easy-Naive-版本号-preview.apk`。同一发布页的 `SHA256SUMS` 可用于校验下载文件。
 
 每次云端构建使用临时测试签名，可能无法覆盖安装其他构建。卸载旧版会清除节点，请先保留原始 URL。
 
@@ -55,3 +55,7 @@ cd apps/android
 正式版包名为 cn.easynaive.vpn，未签名文件位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。两个版本的本地数据相互独立。
 
 构建会运行 [prepare-core.py](scripts/prepare-core.py)，下载并校验 [NaïveProxy v154.0.8037.49-5](https://github.com/klzgrad/naiveproxy/releases/tag/v154.0.8037.49-5) 和 [hev-socks5-tunnel 2.21.0](https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0)。脚本校验 SHA-256、目标架构和 16 KB 段对齐，复用已通过校验的本地文件。[第三方许可](licenses/) 随 APK 一起分发。
+
+## 通过 GitHub Actions 发布
+
+推送 Android 源码到 main 会触发 [Android builds](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/android.yml)。维护者可在 [Publish Android preview](https://github.com/v3g3t4ble-cn/easy-naive-proxy/actions/workflows/android-release.yml) 选择 main，填写成功构建的 URL 中 `/runs/` 后的数字。工作流校验原始 APK 的摘要和签名，按构建提交创建独立的 Android 预发布，保留桌面版 Latest。发布新版前请更新 `app/build.gradle` 中的版本号和版本代码，已有标签不会被覆盖。
