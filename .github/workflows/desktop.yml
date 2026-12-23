@@ -84,7 +84,8 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           node scripts/core.mjs
-          pnpm exec tauri build --ci --bundles nsis -- --locked
+          # Keep the separator when PowerShell invokes the pnpm.ps1 shim.
+          pnpm exec tauri build --ci --bundles nsis '--' --locked
           ./scripts/package-windows.ps1
       - name: Build Linux DEB, RPM and portable archive
         if: runner.os == 'Linux'
@@ -95,7 +96,7 @@ jobs:
       - name: Test Rust client and local SOCKS5 forwarding
         working-directory: apps/desktop/src-tauri
         run: |
-          host=$(rustc --print host-tuple)
+          host=$(rustc --print host-tuple | tr -d '\r')
           export NAIVE_TEST_BIN="binaries/naive-$host"
           args=()
           if [[ "$RUNNER_OS" == Windows ]]; then NAIVE_TEST_BIN+=.exe; fi
