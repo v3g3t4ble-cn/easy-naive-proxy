@@ -1,8 +1,16 @@
 # Easy Naive Proxy
 
-Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 的二次开发项目。它使用 Chromium 网络栈，在本机提供 SOCKS5 和 HTTP 代理。应用可以通过这两个入口直连目标，也可以经由配置好的上游代理转发请求。
+Easy Naive Proxy 是基于 [NaïveProxy](https://github.com/klzgrad/naiveproxy) 的二次开发项目。桌面客户端通过本机 SOCKS5 代理接收请求，使用 Chromium 网络栈将流量转发到选定的上游节点。
 
 命令行程序沿用上游名称 `naive`。如果你想修改代理逻辑，可以直接从 [src/net/tools/naive/](src/net/tools/naive/) 开始。
+
+## 桌面客户端
+
+桌面客户端支持管理多个 HTTPS / QUIC 节点。点击「添加节点」，填写名称和 [URL](apps/desktop/README.md#从-url-导入节点) 即可。也可以直接在主窗口粘贴 URL，再填写名称并按回车。连接后只启动一个 SOCKS5 代理，默认地址为 `127.0.0.1:65500`。客户端不会改动系统代理设置。
+
+节点和偏好设置保存在本机 SQLite 数据库 `nodes.sqlite3`。数据库包含明文密码，请妥善保管备份。文件位置和旧节点迁移方法见[本地数据与升级](apps/desktop/README.md#本地数据与升级)。
+
+在 macOS 菜单栏、Windows 系统托盘或支持托盘的 Linux 桌面中，可以直接连接、切换和断开节点。主窗口大小固定。托盘可用时，关闭窗口会保留当前连接，选择「退出」才会停止客户端。macOS 关窗后可从右上角菜单栏的 N 图标恢复窗口。安装步骤、操作方法、快捷键和排障说明见 [桌面客户端 README](apps/desktop/README.md)。
 
 ## 从源码构建
 
@@ -26,13 +34,13 @@ cd easy-naive-proxy/src
 没有上游代理也可以验证本地转发。先启动一个仅监听本机的 SOCKS5 代理。
 
 ```sh
-./out/Release/naive --listen=socks://127.0.0.1:1080
+./out/Release/naive --listen=socks://127.0.0.1:65500
 ```
 
 另开一个终端，通过这个端口请求示例网站。
 
 ```sh
-curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com
+curl --noproxy "" --proxy socks5h://127.0.0.1:65500 -I https://example.com
 ```
 
 收到 HTTP 响应头说明请求已通过本地代理。此时 `naive` 直接连接目标网站。按 `Ctrl+C` 停止代理，释放端口后再运行下面的示例或测试。
@@ -43,10 +51,7 @@ curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com
 
 ```json
 {
-  "listen": [
-    "socks://127.0.0.1:1080",
-    "http://127.0.0.1:8080"
-  ],
+  "listen": ["socks://127.0.0.1:65500"],
   "proxy": "https://user:password@proxy.example.com"
 }
 ```
@@ -55,7 +60,7 @@ curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com
 ./out/Release/naive "$HOME/easy-naive-proxy.json"
 ```
 
-此时两个端口共用同一个上游。将应用的 SOCKS5 代理设为 `127.0.0.1:1080`，或将 HTTP 代理设为 `127.0.0.1:8080`。如果服务端支持 HTTP/3，可以把 `proxy` 的协议改为 `quic://`。
+将应用的 SOCKS5 代理设为 `127.0.0.1:65500`。如果服务端支持 HTTP/3，可以把 `proxy` 的协议改为 `quic://`。
 
 不带参数启动时，程序读取当前工作目录下的 `config.json`。完整参数见 [USAGE.txt](USAGE.txt)。
 

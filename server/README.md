@@ -74,11 +74,13 @@ curl -I https://notes.example.com/
 
 健康检查确认容器内 TCP 443 正在监听。证书签发完成后，浏览器应能打开影集，首页应返回 HTTP 200。若证书申请失败，请核对 DNS、端口转发和 Caddy 日志。
 
-在客户端机器上将以下 JSON 保存到仓库外的私有文件中，将用户名、密码、域名替换为 `.env` 中的实际值。使用 QUIC 时把 `https://` 改成 `quic://`。
+使用[桌面客户端](../apps/desktop/README.md#从-url-导入节点)时，点击「添加节点」，填写名称和 URL，例如 `https://reader:YOUR_PASSWORD@notes.example.com`。请使用 `.env` 中实际的用户名、密码和域名。
+
+使用命令行客户端时，将以下 JSON 保存到仓库外的私有文件中，将用户名、密码、域名替换为 `.env` 中的实际值。使用 QUIC 时把 `https://` 改成 `quic://`。
 
 ```json
 {
-  "listen": "socks://127.0.0.1:1080",
+  "listen": "socks://127.0.0.1:65500",
   "proxy": "https://reader:YOUR_PASSWORD@notes.example.com"
 }
 ```
@@ -86,7 +88,7 @@ curl -I https://notes.example.com/
 用 `naive /path/to/client.json` 启动客户端，再从另一个终端执行以下命令，确认能通过代理收到目标网站的实际响应。
 
 ```sh
-curl --noproxy "" --proxy socks5h://127.0.0.1:1080 -I https://example.com/
+curl --noproxy "" --proxy socks5h://127.0.0.1:65500 -I https://example.com/
 ```
 
 ## 运维和定制
