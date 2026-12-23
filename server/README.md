@@ -30,13 +30,7 @@
 
 ### 从 GitHub Container Registry 拉取
 
-镜像支持 Linux AMD64 和 ARM64。首次发布的包默认为私有，拉取私有包时使用有读取权限的 GitHub 用户名登录，密码提示处输入具有 `read:packages` 权限的个人访问令牌（classic）。公开包可直接拉取。参见 [GitHub 的容器仓库认证说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)。
-
-```sh
-docker login ghcr.io -u YOUR_GITHUB_USERNAME
-```
-
-在上一步生成的 `.env` 中增加一行。
+[本项目的 GHCR 镜像](https://github.com/users/v3g3t4ble-cn/packages/container/package/easy-naive-proxy) 支持 Linux AMD64 和 ARM64，可直接拉取。在上一步生成的 `.env` 中增加一行。
 
 ```dotenv
 NAIVE_IMAGE=ghcr.io/v3g3t4ble-cn/easy-naive-proxy:latest
@@ -48,6 +42,8 @@ NAIVE_IMAGE=ghcr.io/v3g3t4ble-cn/easy-naive-proxy:latest
 docker compose pull server
 docker compose up -d --no-build --pull never
 ```
+
+如果改用私有包，先运行 `docker login ghcr.io -u YOUR_GITHUB_USERNAME`，在密码提示处输入具有 `read:packages` 权限的个人访问令牌（classic）。参见 [GitHub 的容器仓库认证说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)。
 
 [发布工作流](../.github/workflows/server-ghcr.yml) 在 `main` 上的服务端文件（不含本说明）或工作流本身发生变化时运行，也可在 GitHub Actions 中手动触发。工作流用仓库的 `GITHUB_TOKEN` 发布 `sha-<完整提交号>`，从 GHCR 拉回两种架构的镜像，分别通过测试后才更新 `latest`。要固定部署版本，可把 `:latest` 换成工作流摘要里的 `@sha256:…`。
 
