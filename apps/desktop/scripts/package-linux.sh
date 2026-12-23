@@ -31,7 +31,7 @@ install -m 644 ../../LICENSE "$stage/$app/LICENSE"
 tar --owner=0 --group=0 -czf "$stage/$base.tar.gz" -C "$stage" "$app"
 tar -xzf "$stage/$base.tar.gz" -C "$stage/portable"
 dpkg-deb -x "$deb" "$stage/deb"
-rpm2cpio "$rpm" | (cd "$stage/rpm" && cpio --quiet -id --no-absolute-filenames)
+rpm2archive -n - <"$rpm" | tar -xf - -C "$stage/rpm"
 
 # Tauri patches the main binary for each installer. The sidecar must be identical
 # and live next to the executable because the client resolves it via current_exe.
