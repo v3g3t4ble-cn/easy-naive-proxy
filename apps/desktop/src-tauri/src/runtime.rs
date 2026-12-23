@@ -176,7 +176,49 @@ fn start_core(binary: &Path, dir: &Path, config: &Value) -> Result<Core, String>
     Ok(core)
 }
 
-fn probe(socks_port: u16, check_url: &str) -> Result<u64, &'static str> {
+#[derive(Debug)]
+struct ProbeTiming {
+    first_byte_ms: Option<u64>,
+    total_ms: u64,
+}
+
+impl ProbeTiming {
+    fn from_curl(output: &[u8], elapsed: Duration) -> Self {
+        Self {
+            first_byte_ms: first_byte_wait(output, elapsed),
+            total_ms: (elapsed.as_millis() as u64).max(1),
+        }
+    }
+
+    fn display_ms(&self) -> u64 {
+        // Missing timing data must not tear down a working proxy.
+        self.first_byte_ms.unwrap_or(self.total_ms)
+    }
+
+    fn message(&self) -> String {
+        let wait = match self.first_byte_ms {
+            Some(ms) => format!("首字节等待 {ms} ms"),
+            None => "首字节计时不可用".to_owned(),
+        };
+        format!("代理请求成功，{wait}，总耗时 {} ms", self.total_ms)
+    }
+}
+
+// Both timestamps refer to the same transfer. time_connect would only measure
+// the connection to the local SOCKS listener.
+fn first_byte_wait(output: &[u8], elapsed: Duration) -> Option<u64> {
+    let mut fields = std::str::from_utf8(output).ok()?.split_ascii_whitespace();
+    let mut timestamp = || Duration::try_from_secs_f64(fields.next()?.parse().ok()?).ok();
+    let ready = timestamp()?;
+    let first = timestamp()?;
+    if first.is_zero() || first > elapsed || fields.next().is_some() {
+        return None;
+    }
+    let wait = first.checked_sub(ready)?;
+    Some(((wait.as_micros() + 500) / 1000).max(1) as u64)
+}
+
+fn probe(socks_port: u16, check_url: &str) -> Result<ProbeTiming, &'static str> {
     let start = Instant::now();
     let result = command(Path::new("curl"))
         .args([
@@ -194,28 +236,31 @@ fn probe(socks_port: u16, check_url: &str) -> Result<u64, &'static str> {
             "",
             "--proxy",
             &format!("socks5h://127.0.0.1:{socks_port}"),
+            "--output",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+            "--write-out",
+            "%{time_pretransfer} %{time_starttransfer}",
             "--url",
             check_url,
         ])
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .output()
         .map_err(|_| "无法运行系统 curl，无法验证连接")?;
-    if !result.success() {
-        return Err(match result.code() {
+    if !result.status.success() {
+        return Err(match result.status.code() {
             Some(28) => "代理请求超时",
             Some(60) => "检测地址的证书验证失败",
             _ => UNAVAILABLE,
         });
     }
-    Ok((start.elapsed().as_millis() as u64).max(1))
+    Ok(ProbeTiming::from_curl(&result.stdout, start.elapsed()))
 }
 
 impl Session {
-    fn check(&mut self) -> Result<u64, &'static str> {
+    fn check(&mut self) -> Result<ProbeTiming, &'static str> {
         let settings = &self.profile.settings;
         let measured = probe(settings.socks_port, &settings.check_url);
-        self.latency_ms = measured.ok();
+        self.latency_ms = measured.as_ref().ok().map(ProbeTiming::display_ms);
         if !self.core.alive() {
             return Err(EXITED);
         }
@@ -275,8 +320,8 @@ impl Runtime {
             started_at: now_ms(),
             latency_ms: None,
         };
-        let ms = session.check()?;
-        self.log(&format!("代理请求成功，用时 {ms} ms"));
+        let timing = session.check()?;
+        self.log(&timing.message());
         self.active = Some(session);
         Ok(())
     }
@@ -333,7 +378,7 @@ impl Runtime {
         self.refresh();
         let check = self.active.as_mut().ok_or("未连接节点")?.check();
         match check {
-            Ok(ms) => self.log(&format!("代理请求成功，用时 {ms} ms")),
+            Ok(timing) => self.log(&timing.message()),
             Err(err) => {
                 self.log(err);
                 return Err(err.into());
@@ -355,6 +400,39 @@ mod tests {
             host: "::1".into(),
             port: 443,
             username: "user@local".into(),
+        }
+    }
+
+    #[test]
+    fn latency_excludes_setup_and_download_but_keeps_full_duration_in_logs() {
+        let timing = ProbeTiming::from_curl(b"0.300000 0.412650\r\n", Duration::from_millis(750));
+        assert_eq!(timing.display_ms(), 113);
+        assert_eq!(timing.total_ms, 750);
+        assert!(timing
+            .message()
+            .contains("首字节等待 113 ms，总耗时 750 ms"));
+        let tiny = ProbeTiming::from_curl(b"0.002000 0.002001", Duration::from_millis(12));
+        assert_eq!(tiny.display_ms(), 1);
+    }
+
+    #[test]
+    fn unusable_timestamps_fall_back_to_total_without_logging_output() {
+        for data in [
+            "",
+            "0",
+            "0 0",
+            "0.2 0.1",
+            "-0.01 0.1",
+            "0 NaN",
+            "0 inf",
+            "0 9999",
+            "0 0.1 secret",
+        ] {
+            let timing = ProbeTiming::from_curl(data.as_bytes(), Duration::from_millis(500));
+            assert_eq!(timing.first_byte_ms, None);
+            assert_eq!(timing.display_ms(), 500);
+            assert!(timing.message().contains("计时不可用"));
+            assert!(!timing.message().contains("secret"));
         }
     }
 
@@ -475,6 +553,7 @@ mod tests {
             .unwrap();
         assert_eq!(status.active_id.as_deref(), Some("1"));
         assert!(status.latency_ms.is_some());
+        assert!(status.logs.last().unwrap().contains("首字节等待"));
         runtime.check().unwrap();
         let other = Node {
             id: "2".into(),
