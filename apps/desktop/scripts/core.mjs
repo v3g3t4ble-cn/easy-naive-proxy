@@ -24,6 +24,7 @@ const platforms = {
   'x86_64-pc-windows-msvc': ['win-x64', '36d14c117ed052c8d04d10a30db083423ad4e423c012c2ef2ca7286ec06afbbc'],
 }
 const host = execFileSync('rustc', ['--print', 'host-tuple'], { encoding: 'utf8' }).trim()
+const suffix = host.includes('windows') ? '.exe' : ''
 const folder = fileURLToPath(new URL('../src-tauri/binaries/', import.meta.url))
 const universal = process.argv.includes('--universal')
 const macArch = { 'aarch64-apple-darwin': 'arm64', 'x86_64-apple-darwin': 'x86_64' }

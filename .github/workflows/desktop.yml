@@ -129,17 +129,20 @@ jobs:
         id: check
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')" == "$version" ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          test "$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')" = "$version"
           grep -Fxq "version = \"$version\"" apps/desktop/src-tauri/Cargo.toml
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$GITHUB_REF_NAME" == "v$version" ]]; fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match the desktop version v$version"
+            exit 1
+          fi
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           cd release
           base="Easy-Naive-Proxy-$version"
           files=("$base"-mac-universal.{dmg,zip} "$base"-windows-x64{.zip,-setup.exe}
                  "$base"-linux-{x64,arm64}.{deb,rpm,tar.gz})
           actual=(*)
-          [[ ${#actual[@]} == ${#files[@]} ]]
+          test "${#actual[@]}" -eq "${#files[@]}"
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
