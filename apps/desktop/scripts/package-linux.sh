@@ -20,6 +20,21 @@ rpm="$build/bundle/rpm/$product-$version-1.$machine.rpm"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
+# Use the highest required GLIBC version from either ELF, ignoring weak symbols.
+glibc=$(readelf --version-info "$build/$app" "$build/naive" |
+  sed -nE 's/.*Name: GLIBC_([0-9.]+) +Flags: none .*/\1/p' | sort -V | tail -1)
+[[ "$glibc" =~ ^[0-9]+\.[0-9]+$ ]] || { echo 'Missing GLIBC requirement' >&2; exit 1; }
+echo "Required glibc: $glibc"
+config=$(node -e '
+  const linux = require("./src-tauri/tauri.conf.json").bundle.linux
+  linux.deb.depends.push("libc6 (>= " + process.argv[1] + ")")
+  linux.rpm.depends.push("libc.so.6(GLIBC_" + process.argv[1] + ")(64bit)")
+  console.log(JSON.stringify({ bundle: { linux } }))
+' "$glibc")
+pnpm exec tauri bundle --ci --bundles deb,rpm --config "$config"
+dpkg-deb -f "$deb" Depends | grep -F "libc6 (>= $glibc)"
+rpm -qp --requires "$rpm" | grep -F "libc.so.6(GLIBC_$glibc)(64bit)"
+
 [[ $(dpkg-deb -f "$deb" Architecture) == "$deb_arch" && $(dpkg-deb -f "$deb" Version) == "$version" ]] ||
   { echo "Unexpected Debian package: $deb" >&2; exit 1; }
 [[ $(rpm -qp --qf '%{VERSION}.%{ARCH}' "$rpm") == "$version.$machine" ]] ||

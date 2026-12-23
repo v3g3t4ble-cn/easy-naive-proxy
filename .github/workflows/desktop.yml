@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           - platform: mac-universal
-            runner: macos-15
+            runner: macos-26
           - platform: windows-x64
             runner: windows-2025
           - platform: linux-x64
@@ -91,7 +91,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           node scripts/core.mjs
-          pnpm exec tauri build --ci --bundles deb,rpm -- --locked
+          pnpm exec tauri build --ci --no-bundle -- --locked
           bash scripts/package-linux.sh
       - name: Test Rust client and local SOCKS5 forwarding
         working-directory: apps/desktop/src-tauri
@@ -188,7 +188,8 @@ jobs:
           | --- | --- |
           | macOS 13+，Apple Silicon 和 Intel | 通用 DMG 或 ZIP，本地签名，未公证 |
           | Windows x64 | 安装程序或便携 ZIP，未签名，需要 WebView2 |
-          | Linux x64 和 ARM64 | 按架构选择 DEB、RPM 或 tar.gz |
+          | Linux x64 | DEB、RPM 或 tar.gz，需 glibc 2.34+ |
+          | Linux ARM64 | DEB、RPM 或 tar.gz，需 glibc 2.39+，推荐 Ubuntu 24.04 或更新版本 |
 
           [安装与使用说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$TAG/apps/desktop/README.md) · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
 

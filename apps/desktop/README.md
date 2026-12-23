@@ -12,6 +12,8 @@
 | Windows x64 | 运行 `setup.exe` 安装包，或解压 ZIP 后运行 `easy-naive-proxy.exe`。需要 WebView2 运行时 | 左键点击通知区域图标显示主窗口，右键打开菜单 |
 | Linux x64 / ARM64 | 使用发行版的包管理器安装 DEB 或 RPM，也可解压 tar.gz 并运行 `./easy-naive-proxy`。便携包在 Ubuntu 24.04 上构建，需要兼容的 glibc、GTK 3、WebKitGTK 4.1 和 D-Bus | 在支持 StatusNotifierItem 的面板中打开菜单，点击方式取决于桌面环境 |
 
+v0.1.11 的 Linux x64 包需要 glibc 2.34 或更新版本，ARM64 包需要 glibc 2.39 或更新版本。ARM64 推荐使用 Ubuntu 24.04 或更新版本。可用 `getconf GNU_LIBC_VERSION` 检查本机版本。
+
 从网址下载配置和检测连接需要系统 `curl`。macOS 包使用本地签名，未经过 Apple 公证。Windows 安装包和便携包未签名。可将下载文件的 SHA-256 与同一版本的 `SHA256SUMS` 对照。
 
 ## 托盘与后台运行
