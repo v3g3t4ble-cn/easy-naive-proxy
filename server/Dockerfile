@@ -1,8 +1,15 @@
 FROM --platform=$BUILDPLATFORM caddy:2.11.9-builder-alpine AS builder
 ARG TARGETARCH
+COPY patches/ /patches/
+# Caddy has no option for these transport limits. A version bump that no longer
+# matches the patch fails the build instead of silently losing the change.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    src=$(go mod download -json github.com/caddyserver/caddy/v2@v2.11.9 | sed -n 's/^\t"Dir": "\(.*\)",$/\1/p') && \
+    cp -r "$src" /tmp/caddy-src && chmod -R u+w /tmp/caddy-src && \
+    (cd /tmp/caddy-src && git apply /patches/caddy-transport-limits.patch) && \
     CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" xcaddy build v2.11.9 \
+    --replace github.com/caddyserver/caddy/v2=/tmp/caddy-src \
     --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@v0.0.0-20261022172731-e747854e7874
 # Copy without the builder's file capabilities so cap_drop: ALL can exec it.
 RUN cp /usr/bin/caddy /tmp/caddy

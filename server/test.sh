@@ -15,10 +15,12 @@ trap 'exit 1' HUP INT TERM
 
 # Generate ephemeral test credentials. No public DNS or ACME is required.
 NAIVE_PASSWORD=$(openssl rand -hex 24)
-export NAIVE_PASSWORD
+EXTRA_PASSWORD=$(openssl rand -hex 24)
+NAIVE_EXTRA_USERS="phone:$EXTRA_PASSWORD"
+export NAIVE_PASSWORD NAIVE_EXTRA_USERS
 container=$(docker run -d --pull=never --cap-drop ALL --security-opt no-new-privileges:true \
     --sysctl net.ipv4.ip_unprivileged_port_start=0 -p 127.0.0.1::443 \
-    -e NAIVE_DOMAIN=localhost -e NAIVE_USER=tester -e NAIVE_PASSWORD "$image")
+    -e NAIVE_DOMAIN=localhost -e NAIVE_USER=tester -e NAIVE_PASSWORD -e NAIVE_EXTRA_USERS "$image")
 port=$(docker port "$container" 443/tcp)
 url="https://localhost:${port##*:}"
 
@@ -39,14 +41,32 @@ for path in .env Caddyfile entrypoint.sh; do
     [ "$code" = 404 ] || { echo "Unexpected HTTP $code for /$path" >&2; exit 1; }
 done
 
-check_rejected() {
-    # Only address the test container itself. A 200 CONNECT is never acceptable
-    # with missing or invalid credentials, even if the target ACL later refuses.
+check_connect() {
+    # Only address the test container itself. The server answers 200 to valid
+    # credentials before the target ACL refuses the loopback destination.
+    expected=$1
+    shift
     code=$(curl -q -s --noproxy '' --proxy-cacert "$tmp/ca.crt" --max-time 5 \
         --proxy "$url" --proxytunnel "$@" http://127.0.0.1/ \
         -o /dev/null -w '%{http_connect}' || true)
-    [ "$code" = 404 ] || { echo "Unexpected CONNECT response: $code" >&2; exit 1; }
+    [ "$code" = "$expected" ] || { echo "Unexpected CONNECT response: $code" >&2; exit 1; }
 }
-check_rejected
-check_rejected --proxy-user tester:wrong
-echo 'PASS: HTTPS, static site, private files and unauthenticated CONNECT'
+check_connect 404
+check_connect 404 --proxy-user tester:wrong
+check_connect 404 --proxy-user "tester:$EXTRA_PASSWORD"
+check_connect 200 --proxy-user "tester:$NAIVE_PASSWORD"
+check_connect 200 --proxy-user "phone:$EXTRA_PASSWORD"
+
+# Malformed accounts must stop startup without printing the credentials.
+for accounts in phone "phone:short" "tester:$EXTRA_PASSWORD" "a{b:$EXTRA_PASSWORD"; do
+    if output=$(docker run --rm --pull=never -e NAIVE_DOMAIN=localhost -e NAIVE_USER=tester \
+        -e NAIVE_PASSWORD -e NAIVE_EXTRA_USERS="$accounts" "$image" 2>&1); then
+        echo 'Invalid extra account was accepted' >&2; exit 1
+    fi
+    case "$output" in
+        *"$EXTRA_PASSWORD"*) echo 'Startup error leaked a password' >&2; exit 1 ;;
+        *'Configuration error:'*) ;;
+        *) echo 'Unexpected startup failure' >&2; exit 1 ;;
+    esac
+done
+echo 'PASS: HTTPS, static site, private files, accounts and unauthenticated CONNECT'

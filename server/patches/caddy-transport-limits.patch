@@ -1,0 +1,29 @@
+--- a/listeners.go
++++ b/listeners.go
+@@ -487,7 +487,9 @@
+ 			&quic.Config{
+ 				InitialPacketSize: 1200,
+ 				Allow0RTT:         allow0rtt,
+-				Tracer:            h3qlog.DefaultConnectionTracer,
++				// quic-go defaults to 100. Each proxied TCP connection is a stream.
++				MaxIncomingStreams: 512,
++				Tracer:             h3qlog.DefaultConnectionTracer,
+ 			},
+ 		)
+ 		if err != nil {
+--- a/modules/caddyhttp/app.go
++++ b/modules/caddyhttp/app.go
+@@ -531,7 +531,12 @@
+ 			// http2.ConfigureServer will enable the server to handle both h2 and h2c
+ 			// TODO: Migrate to http.Server.Protocols once listener-wrapper behaviour is covered.
+ 			//nolint:errcheck,staticcheck
+-			http2.ConfigureServer(srv.server, new(http2.Server))
++			http2.ConfigureServer(srv.server, &http2.Server{
++				// Go defaults both to 1 MiB, which caps uploads at about
++				// 40 Mbps per client with a 200 ms round trip.
++				MaxUploadBufferPerStream:     8 << 20,
++				MaxUploadBufferPerConnection: 16 << 20,
++			})
+ 		}
+ 
+ 		// this TLS config is used by the std lib to choose the actual TLS config for connections

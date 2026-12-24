@@ -18,12 +18,38 @@ case "${NAIVE_DOMAIN:-}" in
     ''|*[!a-zA-Z0-9.-]*|.*|*.|*..*|-*|*-|*.-*|*-.*)
         fail 'NAIVE_DOMAIN must be a hostname without scheme or port' ;;
 esac
-case "${NAIVE_USER:-}" in
-    ''|*[!a-zA-Z0-9._~-]*) fail 'invalid or missing NAIVE_USER' ;;
-esac
-case "${NAIVE_PASSWORD:-}" in
-    ''|*[!a-zA-Z0-9._~-]*) fail 'invalid or missing NAIVE_PASSWORD' ;;
-esac
-[ "${#NAIVE_PASSWORD}" -ge 16 ] || fail 'use a password of at least 16 characters'
+
+# Emit one validated directive. Duplicate names would make revoking a device
+# ineffective, since either password would still be accepted.
+NAIVE_ACCOUNTS=
+names=' '
+add_account() {
+    case "$1" in
+        ''|*[!a-zA-Z0-9._~-]*) fail "invalid or missing $3 username" ;;
+    esac
+    case "$2" in
+        ''|*[!a-zA-Z0-9._~-]*) fail "invalid or missing $3 password" ;;
+    esac
+    [ "${#2}" -ge 16 ] || fail "use a password of at least 16 characters ($3)"
+    case "$names" in
+        *" $1 "*) fail "duplicate username in $3" ;;
+    esac
+    names="$names$1 "
+    NAIVE_ACCOUNTS="${NAIVE_ACCOUNTS}basic_auth $1 $2
+"
+}
+
+add_account "${NAIVE_USER:-}" "${NAIVE_PASSWORD:-}" NAIVE_USER
+# user:password entries separated by commas or whitespace. Disable globbing.
+set -f
+for entry in $(printf '%s' "${NAIVE_EXTRA_USERS:-}" | tr ',' ' '); do
+    case "$entry" in
+        *:*) add_account "${entry%%:*}" "${entry#*:}" NAIVE_EXTRA_USERS ;;
+        *) fail 'NAIVE_EXTRA_USERS entries must be user:password' ;;
+    esac
+done
+set +f
+export NAIVE_ACCOUNTS
+unset NAIVE_PASSWORD NAIVE_EXTRA_USERS
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

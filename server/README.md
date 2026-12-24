@@ -91,12 +91,57 @@ curl -I https://notes.example.com/
 curl --noproxy "" --proxy socks5h://127.0.0.1:65500 -I https://example.com/
 ```
 
+## 多设备与多账号
+
+同一个账号可以在多台设备上同时使用，没有设备数限制。建议给每台设备单独的账号，设备丢失时只需撤销对应账号。在 `.env` 中增加一行，用逗号分隔多个 `用户名:密码`。
+
+```dotenv
+NAIVE_EXTRA_USERS=phone:PASSWORD_1,laptop:PASSWORD_2
+```
+
+字符和长度要求与主账号相同，用户名不能重复。可用 `openssl rand -hex 24` 生成密码。增删账号后运行以下命令生效，现有连接会短暂中断。
+
+```sh
+docker compose up -d --force-recreate --no-build --pull never
+```
+
+各账号的权限相同，不限速，也不统计流量。附加账号以环境变量传入容器，有 Docker 权限的用户可以通过 `docker inspect` 看到。
+
+## 传输速度
+
+镜像通过 [caddy-transport-limits.patch](patches/caddy-transport-limits.patch) 调整了两项 Caddy 没有开放配置的限制。
+
+| 限制 | 默认值 | 本镜像 | 影响 |
+| --- | --- | --- | --- |
+| HTTP/2 上传窗口（单流 / 单连接） | 1 MiB / 1 MiB | 8 MiB / 16 MiB | 往返延迟 200 ms 时，默认值将上传限制在约 40 Mbps |
+| QUIC 并发流（单客户端） | 100 | 512 | 每个 TCP 连接占用一个流，超出后新连接会一直等待 |
+
+这些数值会在连接建立时告知对方，因此与原版 Caddy 有可识别的差异。更大的窗口也会增加慢速连接占用的内存。如果更看重与原版一致，可删除 Dockerfile 中的 `git apply` 步骤后自行构建。
+
+[compose.yaml](compose.yaml) 调高了容器内的 TCP 缓冲上限。以下设置属于宿主机，需要手动执行。BBR 在有丢包的长距离线路上通常比默认的 CUBIC 更快，但只影响 HTTPS 节点的下载和服务器访问目标网站的流量。UDP 缓冲用于 QUIC 节点。
+
+```sh
+printf '%s\n' tcp_bbr | sudo tee /etc/modules-load.d/easy-naive.conf
+sudo modprobe tcp_bbr
+printf '%s\n' \
+  'net.core.default_qdisc = fq' \
+  'net.ipv4.tcp_congestion_control = bbr' \
+  'net.core.rmem_max = 7500000' \
+  'net.core.wmem_max = 7500000' | sudo tee /etc/sysctl.d/90-easy-naive.conf
+sudo sysctl --system
+docker compose up -d --force-recreate --no-build --pull never
+```
+
+新建的容器会继承宿主机的拥塞控制算法。执行 `docker compose exec server cat /proc/sys/net/ipv4/tcp_congestion_control`，应显示 `bbr`。
+
+线路丢包明显时优先使用 HTTPS 节点配合 BBR，QUIC 的服务端实现不使用 BBR。运营商对 UDP 限速时也应使用 HTTPS 节点。
+
 ## 运维和定制
 
 - [Caddyfile](Caddyfile) 只允许认证后的 CONNECT 请求访问目标 TCP 80、443。规则限制了回环、常见私网、链路本地及共享地址。需要访问其他公开服务端口时可调整 `ports` 列表并重建镜像。云环境还应按需设置出站防火墙规则。
 - 证书和密钥保存在名为 `data` 的 Compose 卷中。使用 `docker compose down` 停止服务并保留数据，避免使用会删除卷的 `-v`。
 - 修改密码后运行 `docker compose up -d --force-recreate --no-build --pull never`，同步更新客户端配置。仅重启进程不会重新创建 secret。
 - [site/](site/) 包含三篇手记、生成的风景图、样式和交互脚本。可直接打开 [index.html](site/index.html) 预览。使用本地构建时，修改后运行 `docker compose up -d --build`。
-- [test.sh](test.sh) 用随机凭据和本地证书测试镜像。先构建或导入镜像，然后执行 `./test.sh`。只在回环地址映射随机端口，需要 Docker、OpenSSL 和支持 HTTPS 代理的 curl。它检查页面、静态资源、敏感路径和无效认证，结束后移除测试容器和临时卷。
+- [test.sh](test.sh) 用随机凭据和本地证书测试镜像。先构建或导入镜像，然后执行 `./test.sh`。只在回环地址映射随机端口，需要 Docker、OpenSSL 和支持 HTTPS 代理的 curl。它检查页面、静态资源、敏感路径、多账号认证和无效配置，结束后移除测试容器和临时卷。
 
 [上游服务端配置说明](https://github.com/klzgrad/naiveproxy#server-setup) 介绍了服务端插件和客户端之间的关系。
