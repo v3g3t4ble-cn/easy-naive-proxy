@@ -10,6 +10,10 @@ services:
       NAIVE_PASSWORD_FILE: /run/secrets/naive_password
       # Optional. Compose refuses to start when a secret's variable is unset.
       NAIVE_EXTRA_USERS: ${NAIVE_EXTRA_USERS:-}
+      # The panel stays off until a password is set.
+      NAIVE_PANEL_PASSWORD: ${NAIVE_PANEL_PASSWORD:-}
+      NAIVE_PANEL_ALLOW: ${NAIVE_PANEL_ALLOW:-}
+      NAIVE_PANEL_PATH: ${NAIVE_PANEL_PATH:-panel}
     secrets:
       - source: naive_password
         uid: "10001"

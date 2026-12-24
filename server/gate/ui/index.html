@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>代理管理</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="login" hidden>
+  <form id="loginForm">
+    <h1>代理管理</h1>
+    <label>面板密码<input id="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">登录</button>
+  </form>
+</main>
+<main id="app" hidden>
+  <header>
+    <div><h1>代理管理</h1><p id="summary"></p></div>
+    <div class="actions"><button id="add" class="primary">新建账号</button><button id="logout">退出</button></div>
+  </header>
+  <div id="accounts"></div>
+</main>
+<p id="message" role="alert" hidden></p>
+
+<dialog id="create"><form method="dialog">
+  <h2>新建账号</h2>
+  <label>用户名<input id="newName" maxlength="64" pattern="[a-zA-Z0-9._~\-]+" autocapitalize="none" autocomplete="off" required>
+    <small>建议每台设备一个账号，例如 phone</small></label>
+  <menu><button type="button" data-cancel>取消</button><button value="ok" class="primary">创建</button></menu>
+</form></dialog>
+
+<dialog id="edit"><form method="dialog">
+  <h2 id="editTitle"></h2>
+  <label class="check"><input id="enabled" type="checkbox">启用账号</label>
+  <label>允许的来源 IP<textarea id="allow" rows="4" spellcheck="false" placeholder="留空表示不限制"></textarea>
+    <small>每行一个 IP 或网段，例如 203.0.113.8 或 203.0.113.0/24</small></label>
+  <button type="button" id="useMine" class="link"></button>
+  <label>同时在线 IP 数<input id="maxIPs" type="number" min="0" max="1000" required>
+    <small>0 表示不限制。IPv6 按 /64 网段计数。某个 IP 60 秒没有流量后会让出名额。</small></label>
+  <p class="note">保存后，不符合限制的连接会立即断开。</p>
+  <menu><button type="button" data-cancel>取消</button><button value="ok" class="primary">保存</button></menu>
+</form></dialog>
+
+<dialog id="secret"><form method="dialog">
+  <h2>保存节点链接</h2>
+  <p class="note">密码只显示这一次。关闭后无法再次查看，只能重置。</p>
+  <label>HTTPS 节点<span class="copy"><input id="httpsLink" readonly><button type="button" data-copy="httpsLink">复制</button></span></label>
+  <label>QUIC 节点<span class="copy"><input id="quicLink" readonly><button type="button" data-copy="quicLink">复制</button></span></label>
+  <menu><button value="ok" class="primary">已保存</button></menu>
+</form></dialog>
+
+<dialog id="confirm"><form method="dialog">
+  <h2 id="confirmTitle"></h2><p id="confirmText"></p>
+  <menu><button type="button" data-cancel>取消</button><button value="ok" class="danger" id="confirmOk"></button></menu>
+</form></dialog>
+</body>
+</html>

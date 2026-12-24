@@ -93,19 +93,46 @@ curl --noproxy "" --proxy socks5h://127.0.0.1:65500 -I https://example.com/
 
 ## 多设备与多账号
 
-同一个账号可以在多台设备上同时使用，没有设备数限制。建议给每台设备单独的账号，设备丢失时只需撤销对应账号。在 `.env` 中增加一行，用逗号分隔多个 `用户名:密码`。
+同一个账号默认可以在多台设备上同时使用。建议给每台设备单独的账号，设备丢失时只需撤销对应账号。推荐在下面的管理面板中添加，立即生效。
+
+不使用面板时，可在 `.env` 中用逗号分隔多个 `用户名:密码`。字符和长度要求与主账号相同，用户名不能重复，最多 64 个字符。
 
 ```dotenv
 NAIVE_EXTRA_USERS=phone:PASSWORD_1,laptop:PASSWORD_2
 ```
 
-字符和长度要求与主账号相同，用户名不能重复。可用 `openssl rand -hex 24` 生成密码。增删账号后运行以下命令生效，现有连接会短暂中断。
+修改 `.env` 后运行以下命令生效，现有连接会短暂中断。
 
 ```sh
 docker compose up -d --force-recreate --no-build --pull never
 ```
 
-各账号的权限相同，不限速，也不统计流量。附加账号以环境变量传入容器，有 Docker 权限的用户可以通过 `docker inspect` 看到。
+## 管理面板
+
+面板可以新建和删除账号、重置密码、启用或停用账号、限制来源 IP，并显示在线 IP、实时网速和累计流量。面板默认关闭。启用时在 `.env` 中增加以下内容，把 IP 换成你自己的公网 IP，密码可用 `openssl rand -hex 24` 生成。
+
+```dotenv
+NAIVE_PANEL_PASSWORD=至少16位的面板密码
+NAIVE_PANEL_ALLOW=203.0.113.8,2001:db8:1234::/64
+```
+
+重新创建容器后，从白名单内的 IP 打开 `https://你的域名/panel/`。其他 IP 访问同一地址只会得到网站的普通 404。可用 `NAIVE_PANEL_PATH` 更换路径。连续输错 5 次密码会锁定该 IP 一分钟。
+
+### 限制账号的来源 IP
+
+在面板中点账号的「设置」。保存后，不符合限制的连接会立即断开。来源不符时服务端的响应与密码错误相同。
+
+- **允许的来源 IP** 填写 IP 或 CIDR 网段，留空表示不限制。手机和家庭宽带的公网 IP 经常变化，不适合填写单个地址。
+- **同时在线 IP 数** 限制同一账号同时从多少个公网 IP 连接，0 表示不限制。同一路由器下的设备共用一个 IPv4，只算一个。IPv6 按 /64 网段计数。某个 IP 60 秒没有流量后让出名额，手机切换网络后可能需要稍等。
+
+### 注意事项
+
+- **面板打不开时**运行 `docker compose logs server | grep panel`，日志会显示服务端看到的来源 IP。公网 IP 变化后，请通过 SSH 修改 `.env` 并重新创建容器。
+- **日志显示 `172.` 开头的地址**，表示 Docker 转发时隐藏了真实 IP，常见于 IPv6 访问和 rootless Docker。此时来源 IP 限制无法区分客户端。请只为域名配置 A 记录，或为 Docker 网络启用 IPv6。不要把这个地址加入白名单，否则经由同一路径的所有人都能看到面板。
+- `.env` 中的账号可以在面板中停用和限制 IP，但只能在 `.env` 中改密码或删除。
+- 面板创建的密码只显示一次，服务端仅保存哈希值。设置和流量保存在 `data` 卷的 `gate/accounts.json`，每 30 秒写入一次流量。异常断电可能丢失最近的统计。
+- 流量是隧道内的数据量，不含 TLS 和 TCP 开销，会略低于服务商账单。关闭面板后，已创建的账号仍然有效。
+- 附加账号和面板密码以环境变量传入容器，有 Docker 权限的用户可以通过 `docker inspect` 看到。
 
 ## 传输速度
 
@@ -141,7 +168,8 @@ docker compose up -d --force-recreate --no-build --pull never
 - [Caddyfile](Caddyfile) 只允许认证后的 CONNECT 请求访问目标 TCP 80、443。规则限制了回环、常见私网、链路本地及共享地址。需要访问其他公开服务端口时可调整 `ports` 列表并重建镜像。云环境还应按需设置出站防火墙规则。
 - 证书和密钥保存在名为 `data` 的 Compose 卷中。使用 `docker compose down` 停止服务并保留数据，避免使用会删除卷的 `-v`。
 - 修改密码后运行 `docker compose up -d --force-recreate --no-build --pull never`，同步更新客户端配置。仅重启进程不会重新创建 secret。
+- [gate/](gate/) 是负责账号、来源 IP 和面板的 Caddy 模块。修改后在该目录运行 `go test ./...`。
 - [site/](site/) 包含三篇手记、生成的风景图、样式和交互脚本。可直接打开 [index.html](site/index.html) 预览。使用本地构建时，修改后运行 `docker compose up -d --build`。
-- [test.sh](test.sh) 用随机凭据和本地证书测试镜像。先构建或导入镜像，然后执行 `./test.sh`。只在回环地址映射随机端口，需要 Docker、OpenSSL 和支持 HTTPS 代理的 curl。它检查页面、静态资源、敏感路径、多账号认证和无效配置，结束后移除测试容器和临时卷。
+- [test.sh](test.sh) 用随机凭据和本地证书测试镜像。先构建或导入镜像，然后执行 `./test.sh`。只在回环地址映射随机端口，需要 Docker、OpenSSL 和支持 HTTPS 代理的 curl。它检查页面、静态资源、敏感路径、多账号认证、管理面板、来源 IP 限制和无效配置，结束后移除测试容器和临时卷。
 
 [上游服务端配置说明](https://github.com/klzgrad/naiveproxy#server-setup) 介绍了服务端插件和客户端之间的关系。
