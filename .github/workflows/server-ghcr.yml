@@ -28,6 +28,10 @@ jobs:
           sparse-checkout: server
           persist-credentials: false
 
+      - name: Test the account and panel module
+        working-directory: server/gate
+        run: go test ./...
+
       - name: Set image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 

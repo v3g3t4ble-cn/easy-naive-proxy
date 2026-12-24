@@ -8,6 +8,10 @@ services:
       NAIVE_DOMAIN: ${NAIVE_DOMAIN:?Set NAIVE_DOMAIN in .env}
       NAIVE_USER: ${NAIVE_USER:?Set NAIVE_USER in .env}
       NAIVE_PASSWORD_FILE: /run/secrets/naive_password
+      # Optional. Compose refuses to start when a secret's variable is unset.
+      NAIVE_EXTRA_USERS: ${NAIVE_EXTRA_USERS:-}
+      # The panel stays off until a password is set.
+      NAIVE_PANEL_PASSWORD: ${NAIVE_PANEL_PASSWORD:-}
     secrets:
       - source: naive_password
         uid: "10001"
@@ -19,11 +23,19 @@ services:
       - "443:443/udp"
     volumes:
       - data:/data
+      # Put an index.html here to replace the built-in site.
+      - ${NAIVE_SITE_DIR:-./custom-site}:/site:ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
+      # Per-connection buffer ceilings for long, fast links. Autotuning still
+      # starts small. The defaults cap a 200 ms path at roughly 100-200 Mbps.
+      net.ipv4.tcp_rmem: "4096 131072 33554432"
+      net.ipv4.tcp_wmem: "4096 16384 33554432"
+      # Tunnels are bursty. Do not shrink the congestion window between bursts.
+      net.ipv4.tcp_slow_start_after_idle: "0"
 
 secrets:
   naive_password:

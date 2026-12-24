@@ -3,3 +3,8 @@
 !entrypoint.sh
 !site/
 !site/**
+!patches/
+!patches/**
+!gate/
+!gate/**
+gate/**/*_test.go

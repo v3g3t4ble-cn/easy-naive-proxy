@@ -2,14 +2,19 @@
 	admin off
 	persist_config off
 	skip_install_trust
+	# Do not wait for open tunnels, which can last for hours.
+	grace_period 3s
 }
 
 # CONNECT carries the destination as its authority. Keep :443 first.
 :443, {$NAIVE_DOMAIN} {
 	@tunnel method CONNECT
 	route {
+		# Checks accounts and source addresses. Serves the panel inside tunnels.
+		naive_gate
 		forward_proxy @tunnel {
-			basic_auth {$NAIVE_USER} {$NAIVE_PASSWORD}
+			# Only naive_gate knows this per-start credential.
+			basic_auth gate {$NAIVE_GATE_SECRET}
 			hide_ip
 			hide_via
 			probe_resistance
@@ -22,13 +27,33 @@
 		}
 		respond @tunnel 404
 
-		root * /srv
+		root * {$NAIVE_SITE_ROOT}
 		header {
-			Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			{$NAIVE_SITE_POLICY}
 			Referrer-Policy "no-referrer"
 			X-Content-Type-Options "nosniff"
 		}
 		encode zstd gzip
-		file_server
+		file_server {
+			# Custom sites may contain .git or other private files.
+			hide .*
+		}
 	}
+
+	handle_errors 404 {
+		root * {$NAIVE_SITE_ROOT}
+		@page file /404.html
+		rewrite @page /404.html
+		file_server @page {
+			status 404
+		}
+	}
+}
+
+# Same as the automatic redirect, without the Server header. Caddy still answers
+# ACME HTTP challenges first.
+http:// {
+	header -Server
+	header Connection close
+	redir https://{host}{uri} 308
 }
