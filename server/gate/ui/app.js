@@ -23,9 +23,9 @@ async function api(method, path, body) {
       body: body && JSON.stringify(body),
     })
   } catch {
-    throw new Error('无法连接服务器')
+    throw new Error('无法连接面板，请检查代理是否已连接')
   }
-  const data = await response.json().catch(() => ({ error: '当前 IP 可能已不在面板白名单中' }))
+  const data = await response.json().catch(() => ({ error: '服务器响应无效' }))
   if (response.status === 401 || response.status === 429) showLogin()
   if (!response.ok) throw new Error(data.error || '请求失败')
   return data
@@ -126,9 +126,9 @@ function card(account) {
       ? element('span', '已停用', 'tag off')
       : element('span', online ? '在线' : '离线', online ? 'tag on' : 'tag'),
   )
-  if (account.env) title.append(element('span', '.env 账号', 'tag'))
+  if (account.env) title.append(element('span', account.primary ? '主账号' : '.env 账号', 'tag'))
   const actions = element('div', undefined, 'actions')
-  actions.append(button('设置', () => edit(account)))
+  if (!account.primary) actions.append(button('设置', () => edit(account)))
   actions.append(
     button('清零流量', async () => {
       if (!(await confirmAction('清零流量', '清除 ' + account.name + ' 的累计流量？', '清零'))) return
@@ -237,14 +237,12 @@ for (const node of document.querySelectorAll('[data-cancel]')) {
   node.addEventListener('click', () => node.closest('dialog').close('cancel'))
 }
 for (const node of document.querySelectorAll('[data-copy]')) {
-  node.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText($(node.dataset.copy).value)
-      node.textContent = '已复制'
-      setTimeout(() => (node.textContent = '复制'), 1500)
-    } catch {
-      $(node.dataset.copy).select()
-    }
+  node.addEventListener('click', () => {
+    // The Clipboard API is unavailable because the page is plain HTTP inside the tunnel.
+    $(node.dataset.copy).select()
+    if (!document.execCommand('copy')) return
+    node.textContent = '已复制'
+    setTimeout(() => (node.textContent = '复制'), 1500)
   })
 }
 if (sessionStorage.getItem(KEY)) refresh().catch((error) => message(error.message))

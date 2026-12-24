@@ -32,6 +32,7 @@ var (
 	errMissing  = errors.New("账号不存在")
 	errName     = errors.New("用户名只能使用英文字母、数字和 ._~-，最多 64 个字符")
 	errManaged  = errors.New("该账号由 .env 管理，请在服务器上修改")
+	errPrimary  = errors.New("主账号用于打开面板，不能停用或限制")
 	errTooMany  = errors.New("账号数量已达上限")
 	errAllow    = errors.New("IP 或 CIDR 格式无效，最多 64 条")
 	errMaxIPs   = errors.New("在线 IP 数需要在 0 至 1000 之间")
@@ -43,6 +44,7 @@ type account struct {
 	name     string
 	hash     [32]byte
 	env      bool
+	primary  bool // NAIVE_USER, the only account that can open the panel
 	disabled bool
 	allow    []netip.Prefix // empty accepts any address
 	maxIPs   int            // 0 is unlimited
@@ -68,7 +70,8 @@ type store struct {
 	saved    string
 }
 
-// env holds user:password pairs validated by entrypoint.sh. They always win
+// env holds user:password pairs validated by entrypoint.sh, the primary
+// account first. They always win
 // over a saved account with the same name.
 func openStore(path, env string) (*store, error) {
 	s := &store{path: path, accounts: map[string]*account{}}
@@ -84,12 +87,16 @@ func openStore(path, env string) (*store, error) {
 		}
 	}
 	passwords := map[string]string{}
+	primary := ""
 	for _, pair := range strings.Fields(env) {
 		name, password, _ := strings.Cut(pair, ":")
 		if !namePattern.MatchString(name) || password == "" {
 			return nil, errors.New("invalid account in the environment")
 		}
 		passwords[name] = password
+		if primary == "" {
+			primary = name
+		}
 	}
 	for _, r := range records {
 		a := &account{name: r.Name, disabled: r.Disabled, allow: r.Allow, maxIPs: r.MaxIPs,
@@ -112,6 +119,10 @@ func openStore(path, env string) (*store, error) {
 			s.accounts[name] = a
 		}
 		a.env = true
+		if name == primary {
+			// A restriction saved under another role must not lock out the panel.
+			a.primary, a.disabled, a.allow, a.maxIPs = true, false, nil, 0
+		}
 		a.hash = sha256.Sum256([]byte(password))
 	}
 	return s, nil
@@ -123,6 +134,9 @@ func (s *store) sorted() []*account {
 		list = append(list, a)
 	}
 	sort.Slice(list, func(i, j int) bool {
+		if list[i].primary != list[j].primary {
+			return list[i].primary
+		}
 		if list[i].env != list[j].env {
 			return list[i].env
 		}
@@ -352,6 +366,9 @@ func (s *store) setPolicy(name string, p policy) error {
 		if a == nil {
 			return nil, errMissing
 		}
+		if a.primary {
+			return nil, errPrimary
+		}
 		a.disabled, a.allow, a.maxIPs = p.Disabled, allow, p.MaxIPs
 		closed := a.take(func(x *session) bool { return !a.permits(x.ip) })
 		// Keep the most recently active addresses when the limit shrinks.
@@ -379,6 +396,7 @@ type onlineIP struct {
 type accountView struct {
 	Name     string         `json:"name"`
 	Env      bool           `json:"env"`
+	Primary  bool           `json:"primary"`
 	Disabled bool           `json:"disabled"`
 	Allow    []netip.Prefix `json:"allow"`
 	MaxIPs   int            `json:"maxIPs"`
@@ -392,7 +410,7 @@ func (s *store) view() []accountView {
 	defer s.mu.Unlock()
 	out := []accountView{}
 	for _, a := range s.sorted() {
-		v := accountView{Name: a.name, Env: a.env, Disabled: a.disabled, MaxIPs: a.maxIPs,
+		v := accountView{Name: a.name, Env: a.env, Primary: a.primary, Disabled: a.disabled, MaxIPs: a.maxIPs,
 			Allow: append([]netip.Prefix{}, a.allow...), Up: a.up.Load(), Down: a.down.Load(), Online: []onlineIP{}}
 		tunnels := map[netip.Addr]int{}
 		for x := range a.sessions {

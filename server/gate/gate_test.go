@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -21,7 +22,7 @@ const (
 
 func newStore(t *testing.T) *store {
 	t.Helper()
-	s, err := openStore(filepath.Join(t.TempDir(), "gate", "accounts.json"), " reader:"+envPassword)
+	s, err := openStore(filepath.Join(t.TempDir(), "gate", "accounts.json"), " owner:"+envPassword+" reader:"+envPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestAccountsPersistWithoutPlaintextPasswords(t *testing.T) {
 	if info, _ := os.Stat(s.path); info.Mode().Perm() != 0o600 {
 		t.Fatal(info.Mode())
 	}
-	again, err := openStore(s.path, "reader:"+envPassword)
+	again, err := openStore(s.path, "owner:"+envPassword+" reader:"+envPassword)
 	must(t, err)
 	a := again.accounts["phone"]
 	if a.maxIPs != 2 || len(a.allow) != 2 || a.down.Load() != 42 || again.accounts["reader"].maxIPs != 3 {
@@ -134,46 +135,93 @@ func TestConcurrentAddressLimit(t *testing.T) {
 	}
 }
 
-func testGate(t *testing.T, allow string) *Gate {
+func testGate(t *testing.T) (*Gate, *panel) {
 	s := newStore(t)
-	prefixes, err := parsePrefixes([]string{allow})
-	must(t, err)
-	return &Gate{log: zap.NewNop(), store: s, internal: "Basic internal",
-		panel: newPanel(s, zap.NewNop(), panelPassword, prefixes, "", "proxy.example")}
+	p := newPanel(s, zap.NewNop(), panelPassword, "proxy.example")
+	g := &Gate{log: zap.NewNop(), store: s, internal: "Basic internal", panel: newTunnelServer(p, zap.NewNop())}
+	t.Cleanup(func() { _ = g.panel.server.Close() })
+	return g, p
 }
 
-func call(g *Gate, method, path, password, body string) *httptest.ResponseRecorder {
+func call(h http.Handler, method, path, password, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.RemoteAddr = "203.0.113.5:1234"
 	r.Header.Set("Authorization", "Bearer "+password)
-	r.Header.Set("X-Forwarded-For", "192.0.2.1")
 	w := httptest.NewRecorder()
-	_ = g.ServeHTTP(w, r, caddyhttp.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) error {
-		w.WriteHeader(http.StatusTeapot)
-		return nil
-	}))
+	h.ServeHTTP(w, r)
 	return w
 }
 
-func TestPanelIsInvisibleOutsideTheAllowList(t *testing.T) {
-	g := testGate(t, "192.0.2.0/24") // also matches the forged header
-	for _, path := range []string{"/panel", "/panel/", "/panel/api/state"} {
-		if w := call(g, "GET", path, panelPassword, ""); w.Code != http.StatusTeapot || len(w.Header()) != 0 {
-			t.Fatal(path, w.Code, w.Header())
+// padFrames encodes data the way a Naive client starts a stream.
+func padFrames(data string) string {
+	var b strings.Builder
+	for i := range paddedFrames {
+		size := len(data) / (paddedFrames - i)
+		b.Write([]byte{byte(size >> 8), byte(size), 7})
+		b.WriteString(data[:size] + strings.Repeat("\x00", 7))
+		data = data[size:]
+	}
+	return b.String()
+}
+
+func TestPanelOnlyThroughPrimaryTunnel(t *testing.T) {
+	g, _ := testGate(t)
+	connect := func(user, host string) (body string, forwarded bool) {
+		request := "GET / HTTP/1.1\r\nHost: panel.internal\r\nConnection: close\r\n\r\n"
+		// Keep the upload open. A real client does not half-close.
+		reader, writer := io.Pipe()
+		defer writer.Close()
+		go func() { _, _ = writer.Write([]byte(padFrames(request))) }()
+		r := httptest.NewRequest("CONNECT", "//"+host, reader)
+		r.Host, r.ProtoMajor, r.RemoteAddr = host, 2, "203.0.113.5:1"
+		r.Header.Set("Padding", "x")
+		r.SetBasicAuth(user, envPassword)
+		r.Header.Set("Proxy-Authorization", r.Header.Get("Authorization"))
+		w := httptest.NewRecorder()
+		must(t, g.ServeHTTP(w, r, caddyhttp.HandlerFunc(func(http.ResponseWriter, *http.Request) error {
+			forwarded = true
+			return nil
+		})))
+		return w.Body.String(), forwarded
+	}
+	body, forwarded := connect("owner", "Panel.Internal:80")
+	if forwarded || !strings.Contains(body, "HTTP/1.1 200 OK") || body[0] == 'H' {
+		t.Fatalf("panel not served with padding: %q", body)
+	}
+	for _, c := range [][2]string{{"reader", "panel.internal:80"}, {"owner", "panel.internal:443"},
+		{"owner", "example.com:80"}, {"nobody", "panel.internal:80"}} {
+		if body, forwarded := connect(c[0], c[1]); !forwarded || body != "" {
+			t.Fatal(c, body)
 		}
 	}
-	g = testGate(t, "203.0.113.5")
-	if w := call(g, "GET", "/panelist", panelPassword, ""); w.Code != http.StatusTeapot {
-		t.Fatal("prefix matched another page")
-	}
-	if w := call(g, "GET", "/panel/", "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "app.js") {
+	// A plain request must never reach the panel, whatever host it names.
+	r := httptest.NewRequest("GET", "http://panel.internal/", nil)
+	w := httptest.NewRecorder()
+	must(t, g.ServeHTTP(w, r, caddyhttp.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) error {
+		w.WriteHeader(http.StatusTeapot)
+		return nil
+	})))
+	if w.Code != http.StatusTeapot {
 		t.Fatal(w.Code)
 	}
 }
 
+func TestPrimaryAccountCannotBeLockedOut(t *testing.T) {
+	s := newStore(t)
+	if s.setPolicy("owner", policy{Disabled: true}) == nil || s.setPolicy("owner", policy{MaxIPs: 1}) == nil {
+		t.Fatal("primary account restricted")
+	}
+	must(t, s.setPolicy("reader", policy{Disabled: true}))
+	again, err := openStore(s.path, "reader:"+envPassword)
+	must(t, err)
+	if a := again.accounts["reader"]; !a.primary || a.disabled {
+		t.Fatal("old restriction applies to the new primary account")
+	}
+}
+
 func TestPanelAccountsAndLockout(t *testing.T) {
-	g := testGate(t, "203.0.113.0/24")
-	w := call(g, "POST", "/panel/api/accounts", panelPassword, `{"name":"phone"}`)
+	_, p := testGate(t)
+	w := call(p, "POST", "/api/accounts", panelPassword, `{"name":"phone"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "password") {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -193,7 +241,7 @@ func TestPanelAccountsAndLockout(t *testing.T) {
 		{"DELETE", "accounts/phone", "", 200},
 		{"GET", "state", "", 200},
 	} {
-		w := call(g, c.method, "/panel/api/"+c.path, panelPassword, c.body)
+		w := call(p, c.method, "/api/"+c.path, panelPassword, c.body)
 		if w.Code != c.code {
 			t.Fatal(c, w.Code, w.Body)
 		}
@@ -202,23 +250,23 @@ func TestPanelAccountsAndLockout(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	g.panel.now = func() time.Time { return now }
+	p.now = func() time.Time { return now }
 	for i := 0; i < maxFailures; i++ {
-		if w := call(g, "GET", "/panel/api/state", "wrong", ""); w.Code != 401 {
+		if w := call(p, "GET", "/api/state", "wrong", ""); w.Code != 401 {
 			t.Fatal(i, w.Code)
 		}
 	}
-	if w := call(g, "GET", "/panel/api/state", panelPassword, ""); w.Code != 429 {
+	if w := call(p, "GET", "/api/state", panelPassword, ""); w.Code != 429 {
 		t.Fatal(w.Code)
 	}
 	now = now.Add(lockout)
-	if w := call(g, "GET", "/panel/api/state", panelPassword, ""); w.Code != 200 {
+	if w := call(p, "GET", "/api/state", panelPassword, ""); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 }
 
 func TestTunnelNeverForwardsClientCredentials(t *testing.T) {
-	g := testGate(t, "203.0.113.5")
+	g, _ := testGate(t)
 	forwarded := func(user, password string) string {
 		r := httptest.NewRequest("CONNECT", "//example.com:443", nil)
 		r.RemoteAddr = "203.0.113.5:1"

@@ -1,5 +1,6 @@
 // Package gate authenticates tunnels against accounts that can change at
-// runtime, restricts them by source IP, and serves the management panel.
+// runtime, restricts them by source IP, and serves the management panel to
+// tunnels of the primary account.
 //
 // It runs before forward_proxy, which only knows a random credential that is
 // generated on each start. Requests that fail a check continue without any
@@ -39,7 +40,7 @@ func init() {
 type Gate struct {
 	log      *zap.Logger
 	store    *store
-	panel    *panel
+	panel    *tunnelServer
 	internal string
 }
 
@@ -68,12 +69,7 @@ func (g *Gate) Provision(ctx caddy.Context) error {
 		return err
 	}
 	if password := os.Getenv("NAIVE_PANEL_PASSWORD"); password != "" {
-		allow, err := parsePrefixes(strings.FieldsFunc(os.Getenv("NAIVE_PANEL_ALLOW"),
-			func(r rune) bool { return r == ',' || r == ' ' }))
-		if err != nil || len(allow) == 0 {
-			return errors.New("NAIVE_PANEL_ALLOW must list IP addresses or CIDR ranges")
-		}
-		g.panel = newPanel(g.store, g.log, password, allow, os.Getenv("NAIVE_PANEL_PATH"), os.Getenv("NAIVE_DOMAIN"))
+		g.panel = newTunnelServer(newPanel(g.store, g.log, password, os.Getenv("NAIVE_DOMAIN")), g.log)
 	}
 	go func() {
 		tick := time.NewTicker(saveInterval)
@@ -98,6 +94,9 @@ func (g *Gate) save() {
 
 // Cleanup keeps traffic counted since the last periodic save.
 func (g *Gate) Cleanup() error {
+	if g.panel != nil {
+		_ = g.panel.server.Close()
+	}
 	if g.store != nil {
 		g.save()
 	}
@@ -105,16 +104,7 @@ func (g *Gate) Cleanup() error {
 }
 
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
-	// Never honor forwarding headers. Clients connect directly to this server.
-	ip := sourceIP(r.RemoteAddr)
 	if r.Method != http.MethodConnect {
-		if g.panel != nil && g.panel.matches(r.URL.Path) {
-			if g.panel.allowed(ip) {
-				g.panel.ServeHTTP(w, r)
-				return nil
-			}
-			g.log.Info("panel request from an address outside NAIVE_PANEL_ALLOW", zap.Stringer("ip", ip))
-		}
 		return next.ServeHTTP(w, r)
 	}
 
@@ -124,18 +114,24 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.
 	if !ok {
 		return next.ServeHTTP(w, r)
 	}
-	s := g.store.admit(name, password, ip, time.Now())
+	// Never honor forwarding headers. Clients connect directly to this server.
+	s := g.store.admit(name, password, sourceIP(r.RemoteAddr), time.Now())
 	if s == nil {
 		return next.ServeHTTP(w, r)
 	}
 	defer g.store.release(s)
 	s.control = http.NewResponseController(w)
 	s.start()
-	r.Header.Set("Proxy-Authorization", g.internal)
 	if r.Body != nil {
 		r.Body = &countedBody{r.Body, s}
 	}
-	return next.ServeHTTP(&countedWriter{w, s}, r)
+	counted := &countedWriter{w, s}
+	// Other accounts get the usual result for a name that does not resolve.
+	if g.panel != nil && s.account.primary && isPanelTarget(r) {
+		return g.panel.serve(counted, r)
+	}
+	r.Header.Set("Proxy-Authorization", g.internal)
+	return next.ServeHTTP(counted, r)
 }
 
 func proxyAuth(header string) (name, password string, ok bool) {

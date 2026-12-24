@@ -52,15 +52,21 @@ set +f
 
 if [ -n "${NAIVE_PANEL_PASSWORD:-}" ]; then
     [ "${#NAIVE_PANEL_PASSWORD}" -ge 16 ] || fail 'use a NAIVE_PANEL_PASSWORD of at least 16 characters'
-    [ -n "${NAIVE_PANEL_ALLOW:-}" ] || fail 'NAIVE_PANEL_ALLOW is required to enable the panel'
-    case "${NAIVE_PANEL_PATH:-}" in
-        *[!a-zA-Z0-9_-]*) fail 'NAIVE_PANEL_PATH may only use letters, digits, _ and -' ;;
-    esac
+fi
+
+# A custom site replaces the built-in one as a whole. The strict policy only
+# fits the built-in pages.
+NAIVE_SITE_ROOT=/srv
+NAIVE_SITE_POLICY="Content-Security-Policy \"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\""
+if [ -e /site/index.html ]; then
+    [ -r /site/index.html ] || fail 'the custom site is not readable by UID 10001'
+    NAIVE_SITE_ROOT=/site
+    NAIVE_SITE_POLICY=
 fi
 
 NAIVE_GATE_SECRET=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 [ "${#NAIVE_GATE_SECRET}" -eq 48 ] || fail 'cannot generate the internal credential'
-export NAIVE_ENV_ACCOUNTS NAIVE_GATE_SECRET
+export NAIVE_ENV_ACCOUNTS NAIVE_GATE_SECRET NAIVE_SITE_ROOT NAIVE_SITE_POLICY
 unset NAIVE_PASSWORD NAIVE_EXTRA_USERS
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

@@ -33,8 +33,6 @@ type panel struct {
 	store    *store
 	log      *zap.Logger
 	password [32]byte
-	allow    []netip.Prefix
-	prefix   string // "/name/"
 	domain   string
 	mux      *http.ServeMux
 	now      func() time.Time
@@ -43,13 +41,9 @@ type panel struct {
 	failed map[netip.Addr]failures
 }
 
-func newPanel(s *store, log *zap.Logger, password string, allow []netip.Prefix, path, domain string) *panel {
-	path = strings.Trim(path, "/")
-	if path == "" {
-		path = "panel"
-	}
-	p := &panel{store: s, log: log, password: sha256.Sum256([]byte(password)), allow: allow,
-		prefix: "/" + path + "/", domain: domain, now: time.Now, failed: map[netip.Addr]failures{}}
+func newPanel(s *store, log *zap.Logger, password, domain string) *panel {
+	p := &panel{store: s, log: log, password: sha256.Sum256([]byte(password)),
+		domain: domain, now: time.Now, failed: map[netip.Addr]failures{}}
 
 	ui, _ := fs.Sub(uiFiles, "ui")
 	api := http.NewServeMux()
@@ -88,24 +82,14 @@ func newPanel(s *store, log *zap.Logger, password string, allow []netip.Prefix, 
 	return p
 }
 
-func (p *panel) matches(path string) bool {
-	return path+"/" == p.prefix || strings.HasPrefix(path, p.prefix)
-}
-
-func (p *panel) allowed(ip netip.Addr) bool { return contains(p.allow, ip) }
-
 func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path+"/" == p.prefix {
-		http.Redirect(w, r, p.prefix, http.StatusFound)
-		return
-	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "+
 		"img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
-	http.StripPrefix(strings.TrimSuffix(p.prefix, "/"), p.mux).ServeHTTP(w, r)
+	p.mux.ServeHTTP(w, r)
 }
 
 // The password travels in a header that only the page's own script can set.
@@ -159,7 +143,7 @@ func (p *panel) result(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, errMissing):
 		fail(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errExists), errors.Is(err, errName), errors.Is(err, errManaged),
-		errors.Is(err, errTooMany), errors.Is(err, errAllow), errors.Is(err, errMaxIPs):
+		errors.Is(err, errTooMany), errors.Is(err, errPrimary), errors.Is(err, errAllow), errors.Is(err, errMaxIPs):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
 		p.log.Error("cannot save accounts", zap.Error(err))

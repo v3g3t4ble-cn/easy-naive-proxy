@@ -12,8 +12,6 @@ services:
       NAIVE_EXTRA_USERS: ${NAIVE_EXTRA_USERS:-}
       # The panel stays off until a password is set.
       NAIVE_PANEL_PASSWORD: ${NAIVE_PANEL_PASSWORD:-}
-      NAIVE_PANEL_ALLOW: ${NAIVE_PANEL_ALLOW:-}
-      NAIVE_PANEL_PATH: ${NAIVE_PANEL_PATH:-panel}
     secrets:
       - source: naive_password
         uid: "10001"
@@ -25,6 +23,8 @@ services:
       - "443:443/udp"
     volumes:
       - data:/data
+      # Put an index.html here to replace the built-in site.
+      - ${NAIVE_SITE_DIR:-./custom-site}:/site:ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
