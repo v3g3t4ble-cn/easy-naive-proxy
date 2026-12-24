@@ -20,7 +20,7 @@ NAIVE_EXTRA_USERS="phone:$EXTRA_PASSWORD"
 NAIVE_PANEL_PASSWORD=$(openssl rand -hex 24)
 export NAIVE_PASSWORD NAIVE_EXTRA_USERS NAIVE_PANEL_PASSWORD
 container=$(docker run -d --pull=never --cap-drop ALL --security-opt no-new-privileges:true \
-    --sysctl net.ipv4.ip_unprivileged_port_start=0 -p 127.0.0.1::443 \
+    --sysctl net.ipv4.ip_unprivileged_port_start=0 -p 127.0.0.1::443 -p 127.0.0.1::80 \
     -e NAIVE_DOMAIN=localhost -e NAIVE_USER=tester -e NAIVE_PASSWORD -e NAIVE_EXTRA_USERS \
     -e NAIVE_PANEL_PASSWORD "$image")
 port=$(docker port "$container" 443/tcp)
@@ -42,6 +42,18 @@ for path in .env Caddyfile entrypoint.sh panel/ api/state; do
         "$url/$path" -o /dev/null -w '%{response_code}')
     [ "$code" = 404 ] || { echo "Unexpected HTTP $code for /$path" >&2; exit 1; }
 done
+
+# No response may name the server software.
+http_port=$(docker port "$container" 80/tcp)
+for target in "$url/" "$url/missing" "http://localhost:${http_port##*:}/a?b=1"; do
+    curl -q -sS --noproxy '*' --cacert "$tmp/ca.crt" --max-time 5 -D - -o /dev/null "$target" > "$tmp/headers"
+    if grep -qi '^server:' "$tmp/headers"; then
+        echo "Server header found at $target" >&2; exit 1
+    fi
+done
+# The last response is the redirect.
+grep -q ' 308 ' "$tmp/headers"
+grep -qi '^location: https://localhost/a?b=1' "$tmp/headers"
 
 check_connect() {
     # Only address the test container itself. The server answers 200 to valid

@@ -104,6 +104,8 @@ func (g *Gate) Cleanup() error {
 }
 
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
+	// Caddy sets this before any handler, so this also covers error responses.
+	w.Header().Del("Server")
 	if r.Method != http.MethodConnect {
 		return next.ServeHTTP(w, r)
 	}

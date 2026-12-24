@@ -49,3 +49,11 @@
 		}
 	}
 }
+
+# Same as the automatic redirect, without the Server header. Caddy still answers
+# ACME HTTP challenges first.
+http:// {
+	header -Server
+	header Connection close
+	redir https://{host}{uri} 308
+}
